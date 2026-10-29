@@ -81,6 +81,8 @@ export default {
   // C-T-R letters (DESIGN.md "Track data format" → letters): C on the inside of the Sprinkle Hairpin's exit, T on the
   // outside of the S-bends' right kink, R at the end of the Wafer Leap (the sweep after the chocolate river).
   letters: [{ at: 10.3, lat: -5.5 }, { at: 17.0, lat: 4.5 }, { at: 7.5, lat: -1, route: 'wafer' }],
+  crates: [{ at: 1.53, lat: -1.6 }, { at: 1.71, lat: 0.4 }, { at: 1.88, lat: -1.9 }, { at: 3.75, lat: -1.7 }, { at: 3.93, lat: -0.4 }, { at: 5.64, lat: 2.2 }, { at: 5.8, lat: 4.4 }, { at: 5.96, lat: 2.2 }, { at: 7.75, lat: -2.3 }, { at: 7.98, lat: -1.3 }, { at: 10.95, lat: -1.8 }, { at: 11.19, lat: 0.7 }, { at: 11.41, lat: -1.4 }, { at: 14.24, lat: -2.9 }, { at: 14.5, lat: -1.6 }, { at: 7.0, lat: -2.7, route: 'wafer' }, { at: 8.66, lat: -2.4, route: 'wafer' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 120.5, gold: 138 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // Hidden shortcut: the WAFER LEAP across the inside of Cherry Bend. Coming out of the S-bends, a gap in
   // the inside (right) candy-cane fence and a star trail lead to a wafer ramp half-hidden behind giant
   // ice-cream scoops; its turbo pad flings you over the chocolate river (needsBoost: too slow and you

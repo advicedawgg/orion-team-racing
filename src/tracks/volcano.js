@@ -88,6 +88,8 @@ export default {
   // C-T-R letters (DESIGN.md "Track data format" → letters): C on the outside of the Salsa Sweeper, T at the top of the
   // Chilli Crack's U (round the glowing spire), R in the Taco Tunnel's left lane.
   letters: [{ at: 2.6, lat: -5 }, { at: 7.5, lat: -2, route: 'crack' }, { at: 15.6, lat: 4 }],
+  crates: [{ at: 1.51, lat: -0.3 }, { at: 1.69, lat: 2.1 }, { at: 1.87, lat: 0 }, { at: 3.33, lat: 0.8 }, { at: 3.55, lat: 1.8 }, { at: 6.24, lat: 1.9 }, { at: 6.46, lat: 4.1 }, { at: 6.68, lat: 1.9 }, { at: 13.05, lat: -3.9 }, { at: 13.32, lat: -1.4 }, { at: 13.59, lat: -3 }, { at: 15.21, lat: 2.4 }, { at: 15.42, lat: 3.7 }, { at: 17.82, lat: 1.7 }, { at: 18.1, lat: 4 }, { at: 18.37, lat: 1.5 }, { at: 3.7, lat: 2.3, route: 'crack' }, { at: 5.58, lat: 2.3, route: 'crack' }, { at: 9.16, lat: 2.3, route: 'crack' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 124, gold: 138.5 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // Hidden shortcut (DESIGN.md "Branches (shortcuts)"): the CHILLI CRACK. Just as the Chilli Hairpin starts to
   // climb, the inside (left) wall has a glowing gap with a star trail into it: a narrow crack between two
   // lava-rock walls (scenery/volcano.js `chilliCrack`) that runs a tighter, flat U round a glowing rock spire

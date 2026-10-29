@@ -8,10 +8,13 @@
 //     best: { <trackId>: { lap: s, race: s, racer } },   // Time Trial + every race count
 //     shortcuts: { <trackId>: [branchId, …] },          // branches the player has driven (minimap shows them)
 //     letters: { <trackId>: true },                     // C-T-R: all three letters collected in one finished race
+//     relic: { <trackId>: { medal: 'bronze'|'gold'|'plat', time: s } },   // Time Crates: best medal + best relic time
+//     dad: { <trackId>: s },                            // King Dad's ghost beaten (your race time that did it)
 //     settings: { master, music, sfx (0..1), autoAccel: 'easy'|'on'|'off', kidAssist: bool,
 //                 hd: bool, difficulty: 'easy'|'medium'|'hard', quality: 'auto'|'high'|'low',
 //                 mpAuto: [p1, p2], mpHelper: [p1, p2] (2 PLAYERS join screen, per player; absent until toggled),
-//                 paint: 'std'|'gold'|'rainbow' (the player's kart, once unlocked) },
+//                 paint: 'std'|'gold'|'rainbow' (the player's kart, once unlocked),
+//                 ttCrates: bool (Time Trial: Time Crates on), ttDad: bool (Time Trial: race King Dad's ghost) },
 //     lastRacer, lastTrack,
 //   }
 //   localStorage['otrGhost:<trackId>'] = { v:1, racer, time, hz, d: [x,y,z,yaw, x,y,z,yaw, …] (dm / mrad ints) }
@@ -28,7 +31,8 @@ export const DEFAULTS = () => ({
   best: {},
   shortcuts: {},
   letters: {},
-  settings: { master: 0.9, music: 0.7, sfx: 1, autoAccel: 'easy', kidAssist: true, hd: true, hdDefaultV: 1, difficulty: 'easy', quality: 'auto', paint: 'std' },
+  relic: {}, dad: {},
+  settings: { master: 0.9, music: 0.7, sfx: 1, autoAccel: 'easy', kidAssist: true, hd: true, hdDefaultV: 1, difficulty: 'easy', quality: 'auto', paint: 'std', ttCrates: false, ttDad: true },
   lastRacer: 'orion', lastTrack: null,
 });
 
@@ -130,6 +134,50 @@ export function markLetters(trackId) {
 }
 /** the gold / rainbow kart paints: unlocked once every track has its C-T-R (menu.js unlocks 'paint') */
 export const paintUnlocked = () => CTR_Q === 'all' || isUnlocked('paint');
+
+/* ------------------------------------------------------------------ Time Trial extras: Time Crates medals, King Dad */
+// URL ?medals=plat|gold|bronze (every track) or ?medals=<id>:<medal>,… and ?crowns=all|<id,id…> fake them for screenshots.
+// URL-only: read here, never written to the save.
+const QS = (() => { try { return new URLSearchParams(globalThis.location?.search || ''); } catch { return new URLSearchParams(''); } })();
+const MEDAL_Q = QS.get('medals'), CROWN_Q = QS.get('crowns');
+const RANK = { bronze: 1, gold: 2, plat: 3 };
+function medalFake(id) {
+  if (!MEDAL_Q) return null;
+  if (RANK[MEDAL_Q]) return MEDAL_Q;
+  const hit = MEDAL_Q.split(',').map(x => x.split(':')).find(([t]) => t === id);
+  return hit && RANK[hit[1]] ? hit[1] : null;
+}
+/** best Time Crates result on this track: { medal, time } (or {}) */
+export function relicBest(trackId) {
+  const f = medalFake(trackId); if (f) return { medal: f, time: null, fake: true };
+  try { const r = load().relic?.[trackId]; return r && typeof r === 'object' ? r : {}; } catch { return {}; }
+}
+/** Record a finished Time Crates race. Returns { newMedal (a better medal than before), newTime, prev }. */
+export function recordRelic(trackId, time, medal) {
+  try {
+    const d = load(), rl = d.relic && typeof d.relic === 'object' ? d.relic : (d.relic = {});
+    const prev = { ...(rl[trackId] || {}) }, r = rl[trackId] || (rl[trackId] = {});
+    const newMedal = (RANK[medal] || 0) > (RANK[r.medal] || 0), newTime = isFinite(time) && (!r.time || time < r.time);
+    if (newMedal) r.medal = medal;
+    if (newTime) r.time = time;
+    save();
+    return { newMedal, newTime, prev };
+  } catch (e) { console.warn('[save] relic not saved', e); return { newMedal: false, newTime: false, prev: {} }; }
+}
+/** has the player beaten King Dad's ghost on this track? */
+export function dadBeaten(trackId) {
+  if (CROWN_Q && (CROWN_Q === 'all' || CROWN_Q.split(',').includes(trackId))) return true;
+  try { return !!load().dad?.[trackId]; } catch { return false; }
+}
+/** Record a King Dad win. Returns true the first time on this track. */
+export function markDad(trackId, time) {
+  try {
+    const d = load(), m = d.dad && typeof d.dad === 'object' ? d.dad : (d.dad = {});
+    const fresh = !m[trackId];
+    if (fresh || time < m[trackId]) { m[trackId] = time; save(); }
+    return fresh;
+  } catch (e) { console.warn('[save] King Dad win not saved', e); return false; }
+}
 
 /* ------------------------------------------------------------------ ghosts (Time Trial) */
 // Positions quantised: x,y,z in decimetres, yaw in milliradians → ~20 KB for a 3-lap race at 10 Hz.

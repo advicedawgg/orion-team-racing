@@ -6,7 +6,9 @@
 //   flow     — keyboard: title → menu → select → track → race (fast-forwarded) → results → next track → pause → quit
 //   cup      — keyboard: a whole Orion Cup, fast-forwarded → standings each race → podium → Star Road unlock
 //   hud      — mid-race HUD shots (items, rank list, turbo pop, wrong way, countdown, final lap)
-//   tt       — Time Trial twice: second run has a ghost
+//   tt       — Time Trial twice: second run has a ghost (both race King Dad's gold ghost — the KING DAD chip defaults on),
+//              then a third with the CRATES chip switched on by keyboard (↑ from the cards): Time Crates, no King Dad,
+//              a medal on the results screen and on the track card
 // The page is ALWAYS closed in `finally` (a leaked WebGL tab holds GPU VRAM).
 import { chromium } from 'playwright-core';
 import fs from 'node:fs/promises';
@@ -207,7 +209,8 @@ try {
       await expectScreen('tracks'); await sleep(300); await shot(`tt${run}-tracks`);
       await key('Enter');
       await expectState('countdown', 60000);
-      const info = await page.evaluate(() => ({ karts: window.__OTR.race.karts.length, ghost: !!window.__OTR.menu.M.ghost }));
+      const info = await page.evaluate(() => ({ karts: window.__OTR.race.karts.length, ghost: !!window.__OTR.menu.M.ghost, dad: !!window.__OTR.menu.M.dad, crates: !!window.__OTR.crates }));
+      if (!info.dad || info.crates) throw new Error('plain Time Trial: expected King Dad\'s ghost and no crates, got ' + JSON.stringify(info));
       log('run', run, JSON.stringify(info));
       if (run === 2) {   // no start boost this time, so the ghost (run 1, same AI line) is a few metres ahead
         await page.evaluate(() => { const o = window.__OTR; o.advance(3.7); o.race.autoPlayer = true; o.advance(9); o.race.autoPlayer = false; o.hold(true); });
@@ -218,7 +221,35 @@ try {
       await finishRace();
       await expectScreen('results', 20000); await sleep(600); await shot(`tt${run}-results`);
       log('best', await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('otrSave')).best)), 'ghost bytes', await page.evaluate(() => (localStorage.getItem('otrGhost:beach') || '').length));
+      log('King Dad', await page.evaluate(() => JSON.stringify({ res: window.__OTR.menu.M.dadRes, saved: JSON.parse(localStorage.getItem('otrSave')).dad })));
     }
+    // run 3: the CRATES chip, by keyboard — ↑ from the top row of cards reaches the chips
+    await open('seed=2');
+    await key('Enter'); await expectScreen('menu');
+    await key('ArrowDown', 2); await key('Enter');
+    await expectScreen('select'); await key('Enter');
+    await expectScreen('tracks'); await sleep(300);
+    for (let i = 0; i < 4 && !(await page.evaluate(() => document.querySelector('.ttchip.focus')?.dataset.key === 'ttc')); i++) {
+      await key(await page.evaluate(() => document.querySelector('.ttchip.focus') ? 'ArrowLeft' : 'ArrowUp'));
+    }
+    await key('Enter'); await sleep(300);
+    const chips = await page.evaluate(() => [...document.querySelectorAll('.ttchip')].map(c => c.dataset.key + ':' + c.className).join(' '));
+    log('chips', chips); await shot('tt3-tracks-crates');
+    if (!await page.evaluate(() => document.querySelector('[data-key="ttc"]').classList.contains('on'))) throw new Error('CRATES chip did not switch on: ' + chips);
+    await key('ArrowDown'); await key('Enter');
+    await expectState('countdown', 60000);
+    const i3 = await page.evaluate(() => ({ track: window.__OTR.track.id, crates: window.__OTR.crates?.total ?? 0, dad: !!window.__OTR.menu.M.dad }));
+    log('run 3', JSON.stringify(i3));
+    if (!i3.crates || i3.dad) throw new Error('crate race: expected crates and no King Dad, got ' + JSON.stringify(i3));
+    await page.evaluate(() => { const o = window.__OTR; o.advance(3.7); o.race.autoPlayer = true; o.advance(14); o.race.autoPlayer = false; o.hold(true); });
+    await sleep(300); await shot('tt3-crates');
+    await page.evaluate(() => window.__OTR.hold(false));
+    await finishRace();
+    await expectScreen('results', 20000); await sleep(800); await shot('tt3-results');
+    const r3 = await page.evaluate(() => ({ relic: window.__OTR.menu.M.relic && { medal: window.__OTR.menu.M.relic.medal, time: window.__OTR.menu.M.relic.time, n: window.__OTR.menu.M.relic.n }, saved: JSON.parse(localStorage.getItem('otrSave')).relic }));
+    log('relic', JSON.stringify(r3));
+    if (!r3.relic?.medal || !r3.saved?.[i3.track]?.medal) throw new Error('no medal recorded');
+    await key('ArrowRight'); await key('Enter');                // MENU → back to the Time Trial menu
   }
 } catch (e) {
   console.error('FAIL:', e.message); code = 1;

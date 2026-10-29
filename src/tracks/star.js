@@ -89,6 +89,8 @@ export default {
   // C-T-R letters (DESIGN.md "Track data format" → letters): C on the first space-wave crest, T on the Warp Ribbon
   // after its turbo pad, R on the outside of the Moon Loop.
   letters: [{ at: 3.0, lat: 4 }, { at: 7.0, lat: 0, route: 'warp' }, { at: 31.0, lat: -2.5 }],
+  crates: [{ at: 2.08, lat: -1.1 }, { at: 2.35, lat: 1.1 }, { at: 2.63, lat: -1.1 }, { at: 13.07, lat: -0.7 }, { at: 13.35, lat: 0.7 }, { at: 14.45, lat: -1.7 }, { at: 14.73, lat: 0 }, { at: 15.02, lat: -2.7 }, { at: 18.25, lat: -0.3 }, { at: 18.56, lat: 1 }, { at: 21.77, lat: -4.3 }, { at: 22.11, lat: -2.1 }, { at: 22.42, lat: -4.3 }, { at: 25.51, lat: -1 }, { at: 25.75, lat: 0.6 }, { at: 4.14, lat: -1.3, route: 'warp' }, { at: 8.19, lat: -1.2, route: 'warp' }, { at: 9.54, lat: -1.4, route: 'warp' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 132, gold: 146.5 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // Hidden shortcut (DESIGN.md "Branches (shortcuts)"): the WARP RIBBON. Landing off the second space-wave,
   // the inside (right) rail of the Comet Hairpin has a gap under a big spinning rainbow star gate, with a star
   // trail into it: a narrow glowing ribbon (scenery/star.js `warpRibbon`) that cuts straight across the inside

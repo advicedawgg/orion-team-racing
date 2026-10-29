@@ -10,6 +10,10 @@
 // C-T-R letters (DESIGN.md "Modes and UI"): G.letters (menu.js: 1P Quick Race / Time Trial) puts them in the race;
 // letters=1|0 forces them on/off, ctrgot=1 starts with all three collected (screenshots, never saved), paint=gold|rainbow
 // paints the player's kart (all URL-only).
+// Time Trial extras (DESIGN.md "Modes and UI" → Time Trial extras): G.crates (menu.js: TT with the CRATES chip on) puts the
+// Time Crates in a solo race (crates.js / crateviews.js; the HUD clock shows the frozen "relic" time); crates=1|0 forces them
+// on/off, cratesgot=N starts with N smashed (screenshots, never saved), solo=1 makes a ?skip race a Time Trial (1 kart, no
+// items). King Dad's ghost lives in menu.js (dad=1|0).
 // Branches (DESIGN.md "Branches (shortcuts)"): branch=<id> makes every brain (the AI and the ai=1 / t= autopilot)
 // take that branch every lap ('-' = never), fixture=1 swaps Bubbly Beach for the gate's branch fixture
 // (tools/fixtures/branches.js — dev server only, it isn't deployed).
@@ -39,6 +43,8 @@ import { createItemViews } from './itemviews.js';
 import { shortcutsSeen, markShortcut } from './save.js';
 import { attachLetters, LETTER_COLORS } from './letters.js';
 import { createLetterViews } from './letterviews.js';
+import { attachCrates, CRATE } from './crates.js';
+import { createCrateViews } from './crateviews.js';
 
 const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -130,6 +136,7 @@ const views = [{ cam: camera, chase, hud }, { cam: camera2, chase: chase2, hud: 
 const viewOf = k => views[k && k.pn > 0 ? k.pn : 0];
 const hudOf = k => viewOf(k).hud;
 const LV = createLetterViews({ scene });   // C-T-R letters (letterviews.js; state in letters.js)
+const CV = createCrateViews({ scene });    // Time Crates (crateviews.js; state in crates.js)
 const IV = createItemViews({ scene, fx, audio, chase, chaseFor: k => viewOf(k).chase, visuals: () => G.visuals });   // items (itemviews.js)
 if (Q.get('cam')) chase.pin(Q.get('cam').split(',').map(Number));
 const stateFns = new Set();
@@ -140,6 +147,8 @@ const G = {
   acc: 0, timeScale: 1, paused: false, override: null, pendA: false, pendB: false, t: 0, frames: 0,
   hd: Q.get('hd') === '1',
   letters: false, paint: Q.get('paint') || 'std',   // menu.js sets both per race (C-T-R letters / the unlocked kart paint)
+  crates: false,                                     // menu.js: Time Trial with the CRATES chip on (crates.js)
+  solo: Q.get('solo') === '1' || undefined, noItems: Q.get('solo') === '1' || undefined,   // ?solo=1: a ?skip race as a Time Trial (URL only; menu.js sets both otherwise)
   quality: 'auto', qLevel: 'high', autoLow: false,
   // 2P (menu.js sets these from the join screen; URL players=2 for tests)
   players: Q.get('players') === '2' ? 2 : 1, mp: false, racerId2: Q.get('racer2') || null,
@@ -302,6 +311,13 @@ async function startRace() {
     if (Q.get('ctrgot') === '1') { L.fake = true; for (let i = 0; i < 3; i++) L.collect(i, true); }   // screenshots: never saved
   }
   LV.attach(G.race);
+  // Time Crates: a solo human in Time Trial only (menu.js G.crates, or ?crates=1 with a solo race) — never 2P, online, quick race or the cup
+  const wantC = Q.has('crates') ? Q.get('crates') === '1' : !!G.crates;
+  if (wantC && G.solo && !two && !G.net && G.race.karts.length === 1) {
+    const C = attachCrates(G.race);
+    if (Q.has('cratesgot')) { C.fake = true; const n = Math.min(C.total, qn('cratesgot', 0)); for (let i = 0; i < n; i++) C.collect(i, true); C.freezeLeft = 0; }   // screenshots: never saved
+  }
+  CV.attach(G.race);
   G.net?.setup(G.race);                      // online: remote karts, mirrored items, synced clock (online.js)
   for (const [i, k] of G.race.karts.entries()) snapVisual(i, k);
   chase.snap(G.race.player);
@@ -342,7 +358,7 @@ async function startRace() {
 /** Tear the race down (menus: quit / back to the menu). The idle track orbit renders again. */
 function endRace() {
   for (const v of G.visuals) { scene.remove(v.root); try { R.disposeTree?.(v.root); } catch { /* shared mats */ } }
-  G.visuals = []; G.race = null; G.paused = false; IV.detach(); LV.detach();
+  G.visuals = []; G.race = null; G.paused = false; IV.detach(); LV.detach(); CV.detach();
   blob.count = 0; for (const c of clouds) c.visible = false;
   for (const h of driftLoops.values()) h.stop(0.05); driftLoops.clear(); for (const h of offLoops.values()) h.stop(0.05); offLoops.clear();
   audio.enginesOff?.(); audio.pause?.(false);
@@ -396,6 +412,7 @@ function handleEvents(events) {
       else if (e.type === 'race_done') showResults();
       else if (e.type === 'kart' && e.e === 'shortcut' && e.kart.isPlayer) foundShortcut(e.kart, e.v, true);
       else if (e.type === 'letter') gotLetter(e, true);
+      else if (e.type === 'crate' || e.type === 'crates_all') gotCrate(e, true);
     }
     return;
   }
@@ -420,6 +437,7 @@ function handleEvents(events) {
       case 'race_done': showResults(); break;
       case 'stall': if (me) kh.banner('Too early!', 900); break;
       case 'letter': gotLetter(e, false); break;
+      case 'crate': case 'crates_all': gotCrate(e, false); break;
       case 'kart': if (near) kartEvent(k, e.e, e.v, me, at); break;
     }
   }
@@ -469,6 +487,25 @@ function gotLetter(e, quiet) {
   fx?.burst('sparkle', { x: ent.x, y: ent.cy, z: ent.z }, { n: 26 });
   fx?.burst('turbo', { x: ent.x, y: ent.cy, z: ent.z }, { n: 18, color: LETTER_COLORS[e.i] });
   if (e.n >= 3) { hud.event('ALL THREE!', { cls: 'good', ms: 2400 }); audio.bark?.(e.kart.racerId, 'boost'); }
+}
+/** the player smashed a Time Crate (crates.js): splinters + a blue sparkle, the smash, and the big +1 freeze callout;
+ *  every crate → ALL CRATES! and the bonus freeze. The clock itself (hud.js) stops and tints blue while frozen. */
+function gotCrate(e, quiet) {
+  const C = G.race?.crates;
+  if (!C || quiet) return;
+  if (e.type === 'crates_all') {
+    hud.freeze(`+${e.bonus}`, { all: true, n: C.n, total: C.total });
+    audio.play('super_star'); audio.bark?.(e.kart.racerId, 'boost');
+    return;
+  }
+  const c = C.list[e.i]; if (!c) return;
+  const at = { x: c.x, y: c.y + CRATE.SIZE / 2 + CRATE.LIFT, z: c.z };
+  audio.play('item_box', { rate: 0.85 });
+  audio.play('letter', { rate: 1.5, vol: 0.55 });               // a bright little "tick" on top of the smash
+  fx?.burst('turbo', at, { n: 16, color: 0xd98a3a });            // splinters
+  fx?.burst('sparkle', at, { n: 14 });
+  fx?.burst('turbo', at, { n: 10, color: 0x7fd0ff });            // ice-blue freeze puff
+  hud.freeze(`+${CRATE.FREEZE}`, { n: e.n, total: e.total });
 }
 function showResults() {
   const rows = G.race.results().map(r => ({ place: r.place, name: PNAME(r.racerId), time: r.time, estimated: r.estimated, isPlayer: r.kart.isPlayer, racerId: r.racerId }));
@@ -618,7 +655,7 @@ function render(dt) {
   sun.position.copy(sun.target.position).addScaledVector(G.sunDir, 120);
   if (G.tm.sky) G.tm.sky.position.copy(camera.position);
   G.tm.update(dt, G.t);
-  if (!G.paused) { IV.update(dt, alpha); LV.update(dt); }
+  if (!G.paused) { IV.update(dt, alpha); LV.update(dt); CV.update(dt); }
   if (fx && !G.paused) {
     for (const [i, k] of race.karts.entries()) fx.kart(k, G.visuals[i].rig, dt, nearCam(k));
     fx.update(dt, camera);
@@ -639,7 +676,9 @@ function render(dt) {
     const k = race.humans[j] || P;
     Object.assign(hudView, { lap: k.lap, laps: race.laps, place: k.place, speed: k.speed, charge: k.charge, redStart: redStart(k), inRed: k.inRed,
       drift: k.drift, overheat: k.overheat, turbos: k.turbos, boostT: k.boostT, boostMaxT: k.boostMaxT, stars: k.stars, finished: k.finished,
-      raceTime: k.finished ? k.finishTime : Math.max(0, race.t), wrongWay: false });
+      raceTime: k.finished ? k.finishTime : Math.max(0, race.t), wrongWay: false, frozen: false });
+    const Cr = race.crates;            // Time Crates: the clock this HUD shows is the frozen "relic" time
+    if (Cr && Cr.kart === k) { hudView.raceTime = Cr.clock(); hudView.frozen = Cr.freezeLeft > 0 && !k.finished; }
     views[j].hud.update(hudView, race);
   }
   if (!G.mp) {
@@ -669,6 +708,7 @@ window.__OTR = {
   get race() { return G.race; }, get track() { return G.track; }, get player() { return G.race?.player; },
   get humans() { return G.race?.humans || []; },
   get letters() { return G.race?.letters || null; }, LV,
+  get crates() { return G.race?.crates || null; }, CV,
   THREE, scene, camera, renderer, chase, fx, audio, T, DT, In, camera2, chase2, hud2, views,
   /** Drive the player (2P: pn 1 = player 2) with a fixed control object ({steer,throttle,brake,hopA,hopB}) or null to hand back. */
   override(c, pn = 0) { if (pn === 1) G.override2 = c; else G.override = c; },

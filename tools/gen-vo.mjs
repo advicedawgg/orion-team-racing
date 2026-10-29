@@ -63,6 +63,8 @@ export const LINES = {
   vo_kingdad_back: { text: '[groaning] Ooh, my back!', voice: V.kingdad },
   vo_kingdad_remote: { text: '[shouting triumphantly] Everybody... PAUSE!', voice: V.kingdad },
   vo_kingdad_haha: { text: '[laughing] Ha ha! The King is fast!', voice: V.kingdad },
+  // Time Trial: you beat King Dad's ghost (menu.js results)
+  vo_kingdad_beat: { text: "[dramatic gasp] Whaaat?! You beat the King! Hooray for the champion!", voice: V.kingdad },
   vo_mum_goodjob: { text: '[warmly] Good job, sweetheart!', voice: V.mum },
   vo_mum_careful: { text: '[gently] Careful, darling!', voice: V.mum },
   vo_mum_wheee: { text: '[excited] Wheee!', voice: V.mum },
