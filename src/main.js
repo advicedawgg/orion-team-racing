@@ -6,7 +6,8 @@
 //
 // URL debug params (DESIGN.md): track, racer, skip, cam=x,y,z,tx,ty,tz, t (fast-forward s with
 // AI driving), ai=1 (AI drives the player), hud=0, diff=easy|medium|hard, slot (player grid slot
-// 0..7), laps, seed, touch=1, hd=0 (debug: old procedural drivers), shadows=0, fx=0, q=low|high|auto (quality).   window.__OTR exposes state for tests.
+// 0..7), laps, seed, touch=1, hd=0 (debug: old procedural drivers), shadows=0, fx=0, q=low|high|ultra|auto (quality),
+// post=0 / rich=0 (no post-processing / no relief surfaces whatever the quality: A/B and perf).   window.__OTR exposes state for tests.
 // O-T-R letters (DESIGN.md "Modes and UI"): G.letters (menu.js: 1P Quick Race / Time Trial) puts them in the race;
 // letters=1|0 forces them on/off, ctrgot=1 starts with all three collected (screenshots, never saved), paint=gold|rainbow
 // paints the player's kart (all URL-only).
@@ -31,9 +32,10 @@ import { DT, T, redStart, baseTop } from './physics.js';
 import { buildTrack } from './track.js';
 import { TRACKS, trackById } from './tracks/index.js';
 import { createRace, COUNTDOWN } from './race.js';
-import { buildTrackMesh, mergeGeos, texturesReady } from './trackmesh.js';
+import { buildTrackMesh, mergeGeos, texturesReady, skyEnvCanvas } from './trackmesh.js';
 import { ChaseCam } from './camera.js';
 import { createFx } from './fx.js';
+import { createPost } from './postfx.js';
 import { createHud } from './hud.js';
 import { createItemViews } from './itemviews.js';
 import { shortcutsSeen, markShortcut } from './save.js';
@@ -63,6 +65,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 const SHADOWS = Q.get('shadows') !== '0';
 renderer.shadowMap.enabled = SHADOWS;
 renderer.shadowMap.type = THREE.PCFShadowMap;   // r185: PCFSoft is deprecated (falls back to this anyway)
+const post = createPost(renderer);   // ULTRA: bloom, boost streaks, vignette (postfx.js); post.frame() draws every view
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(66, 1, 0.3, 2400);
 const camera2 = new THREE.PerspectiveCamera(66, 1, 0.3, 2400);   // 2P: the bottom half's camera
@@ -83,31 +86,42 @@ function resize() {
 addEventListener('resize', resize); resize();
 
 /* ------------------------------------------------------------------ quality (Steam Deck) */
-// G.quality = 'auto' | 'high' | 'low' (Settings → GRAPHICS; URL ?q=). The effective level is
-// G.qLevel. 'low' = render scale 0.85, no real-time shadow (the player's kart gets a blob like
-// everyone else), half the particles, AI karts culled at 150 m instead of 230 m. 'auto' starts
-// high and drops to low for the session if the race runs slower than ~48 fps for 4 s (median
-// rAF interval over two 2 s windows) — never back up, so it can't oscillate. Pixel ratio and
-// particles change at once; shadows change at the next race start (toggling them recompiles
-// every shader, which startRace's compileAsync already pays for).
-const QUAL = { high: { scale: 1, shadows: true, fx: 1, far: 230 }, low: { scale: 0.85, shadows: false, fx: 0.5, far: 150 } };
+// G.quality = 'auto' | 'ultra' | 'high' | 'low' (Settings → GRAPHICS; URL ?q=). The effective level is G.qLevel.
+// 'ultra' = 'high' + post-processing (postfx.js: bloom, boost streaks, vignette), a wider sun shadow and
+// relief-mapped surfaces with a sun sheen (trackmesh.js SURF; chosen when the track loads).
+// 'high' = the picture as it was before ULTRA existed. 'low' = render scale 0.85, no real-time shadow (the
+// player's kart gets a blob like everyone else), half the particles, AI karts culled at 150 m instead of 230 m.
+// 'auto' starts at ultra and steps DOWN one level (ultra → high → low) for the session each time the race runs
+// slower than ~48 fps for 4 s (median rAF interval over two 2 s windows; at ultra also: more than 1 frame in 8
+// late) — never back up, so it can't
+// oscillate, and a machine that can't afford ULTRA lands on exactly the old 'high'. Pixel ratio, particles and
+// post change at once (post compiles nothing: see postfx.js); shadows change at the next race start (toggling
+// them recompiles every shader, which startRace's compileAsync already pays for).
+const QUAL = {
+  ultra: { scale: 1, shadows: true, fx: 1, far: 230, post: true, shRange: 60, shMap: 3072, rich: true },
+  high: { scale: 1, shadows: true, fx: 1, far: 230, post: false, shRange: 42, shMap: 2048 },
+  low: { scale: 0.85, shadows: false, fx: 0.5, far: 150, post: false, shRange: 42, shMap: 2048 },
+};
+const LADDER = ['ultra', 'high', 'low'];
 // 2P: the scene is drawn twice, so whatever GRAPHICS says: no real-time shadow (every kart gets a
 // blob), half the particles, AI karts culled at 120 m (a kart there is ~7 px tall in a 400 px view —
-// the same as FAST's 150 m in 1P). The render scale still follows the setting (two half-height
-// views are the same pixel count as one full view).
-const QUAL_MP = { shadows: false, fx: 0.5, far: 120 };
+// the same as FAST's 150 m in 1P), and no post-processing. The render scale still follows the setting
+// (two half-height views are the same pixel count as one full view).
+const QUAL_MP = { shadows: false, fx: 0.5, far: 120, post: false, rich: false };
 // 2P camera: a 1280×400 view at the 1P vertical FOV (66°) is a 128° fisheye sideways; ×0.66 keeps
 // the horizontal FOV near 1P's (~95°)
 const CAM_MP = { fovMul: 0.66 };
 const qual = () => { const q = QUAL[G.qLevel] || QUAL.high; return G.mp ? { ...q, ...QUAL_MP } : q; };
+const applyPost = () => { post.on = !!qual().post && Q.get('post') !== '0'; };
 function applyQuality() {
   const q = qual();
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * q.scale); resize();
   if (fx) fx.q = q.fx;
+  applyPost();
 }
 function setQuality(v) {
-  G.quality = v === 'high' || v === 'low' ? v : 'auto';
-  G.qLevel = G.quality === 'low' ? 'low' : G.quality === 'high' ? 'high' : (G.autoLow ? 'low' : 'high');
+  G.quality = LADDER.includes(v) ? v : 'auto';
+  G.qLevel = G.quality === 'auto' ? G.autoLevel : G.quality;
   applyQuality();
 }
 const qWatch = { dts: [], sum: 0, bad: 0 };
@@ -115,9 +129,16 @@ function watchQuality(dt) {
   if (G.quality !== 'auto' || G.qLevel === 'low' || G.state !== 'race' || G.paused || document.hidden || dt > 0.5) { qWatch.dts.length = 0; qWatch.sum = 0; return; }
   qWatch.dts.push(dt); qWatch.sum += dt;
   if (qWatch.sum < 2 || qWatch.dts.length < 20) return;      // 2 s windows of wall time
-  const med = [...qWatch.dts].sort((a, b) => a - b)[qWatch.dts.length >> 1]; qWatch.dts.length = 0; qWatch.sum = 0;
-  qWatch.bad = med > 0.0205 ? qWatch.bad + 1 : 0;
-  if (qWatch.bad >= 2) { G.autoLow = true; setQuality('auto'); console.info('[otr] auto quality: frame time', (med * 1000).toFixed(1), 'ms → low'); }
+  const med = [...qWatch.dts].sort((a, b) => a - b)[qWatch.dts.length >> 1];
+  // ULTRA has to earn its place: it also steps down when more than 1 frame in 8 is late (a display that mostly holds
+  // 60 but drops frames has a fine median) — FANCY, the picture everyone had before, is right underneath
+  const late = qWatch.dts.filter(d => d > 0.0205).length / qWatch.dts.length;
+  qWatch.dts.length = 0; qWatch.sum = 0;
+  qWatch.bad = med > 0.0205 || (G.qLevel === 'ultra' && late > 0.125) ? qWatch.bad + 1 : 0;
+  if (qWatch.bad >= 2) {   // one step down the ladder, then watch again from scratch
+    G.autoLevel = LADDER[Math.min(LADDER.length - 1, LADDER.indexOf(G.qLevel) + 1)]; qWatch.bad = 0; setQuality('auto');
+    console.info('[otr] auto quality: frame time', (med * 1000).toFixed(1), 'ms →', G.autoLevel);
+  }
 }
 
 /* ------------------------------------------------------------------ game state */
@@ -141,7 +162,9 @@ const G = {
   acc: 0, timeScale: 1, paused: false, override: null, pendA: false, pendB: false, t: 0, frames: 0,
   hd: Q.get('hd') !== '0',   // HD racers always (2026-11-09: the low-def drivers are retired; ?hd=0 = debug only)
   letters: false, paint: Q.get('paint') || 'std',   // menu.js sets both per race (O-T-R letters / the unlocked kart paint)
-  quality: 'auto', qLevel: 'high', autoLow: false,
+  // autoLevel: where 'auto' stands this session (it only steps down). Phones and tablets start at 'high', the
+  // picture they always had — ULTRA's extra passes at their pixel ratios are for desktops (it is still in Settings).
+  quality: 'auto', qLevel: 'ultra', autoLevel: (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || Q.get('touch') === '1' ? 'high' : 'ultra',
   // 2P (menu.js sets these from the join screen; URL players=2 for tests)
   players: Q.get('players') === '2' ? 2 : 1, mp: false, racerId2: Q.get('racer2') || null,
   devs: [Q.get('dev1') || 'auto', Q.get('dev2') || 'auto'],
@@ -179,7 +202,8 @@ async function loadTrack(id) {
     try { def = (await import('../tools/fixtures/branches.js')).fixtureDef(); } catch (e) { console.warn('[otr] fixture=1: no fixture here', e); }
   }
   G.track = buildTrack(def);
-  G.tm = await buildTrackMesh(G.track, { scene });
+  // rich = ULTRA's relief-mapped road / shoulders / terrain (trackmesh.js SURF); the level at load time, 1P only
+  G.tm = await buildTrackMesh(G.track, { scene, rich: !!QUAL[G.qLevel]?.rich && G.players !== 2 && Q.get('rich') !== '0' });
   await texturesReady(5000);   // the loading screen is up anyway: don't let a big jpg land (and upload) mid-race
   scene.add(G.tm.group);
   const env = G.tm.env;
@@ -188,6 +212,9 @@ async function loadTrack(id) {
   hemi.color.set(env.hemiSky ?? 0xd8f0ff); hemi.groundColor.set(env.hemiGround ?? 0xc8a870); hemi.intensity = env.hemi ?? 1.05;
   sun.color.set(env.sunColor ?? 0xfff2d6); sun.intensity = env.sun ?? 2.3;
   G.sunDir = new THREE.Vector3(...(env.sunDir || [-0.45, 0.8, 0.35])).normalize();
+  post.setLook(env);   // per-track bloom strength / threshold (ULTRA)
+  // the kart paint reflects this track's sky (racerart.js; the panorama has loaded: texturesReady above)
+  try { R.setKartEnv?.(skyEnvCanvas(env, G.tm.sky?.material?.uniforms?.map?.value)); } catch (e) { console.warn('[otr] kart env', e); }
 }
 
 /* ------------------------------------------------------------------ racers */
@@ -293,6 +320,7 @@ async function startRace() {
   $('split').hidden = !two;
   if (reSize) resize();                       // only when the split changes: setSize reallocates the drawing buffer
   if (fx) fx.q = qual().fx;
+  applyPost();                                // 2P never post-processes (QUAL_MP)
   G.slotIndex = slot;
   buildVisuals(ids);
   IV.attach(G.race);                         // items: before compileAsync so item shaders are warmed too
@@ -323,6 +351,13 @@ async function startRace() {
     G.visuals.forEach((v, i) => v.root.traverse(o => { if (o.isMesh) o.castShadow = i === G.slotIndex; })); }
   // quality: shadows on/off only changes here, right before the warm-up compiles everything anyway
   const wantSh = SHADOWS && qual().shadows;
+  // ULTRA: a wider sun shadow at the same sharpness (±60 m at 3072² instead of ±42 m at 2048²) — the map is reallocated here
+  { const q = qual(), sc = sun.shadow.camera;
+    if (wantSh && (sun.shadow.mapSize.x !== q.shMap || sc.right !== q.shRange)) {
+      sun.shadow.mapSize.set(q.shMap, q.shMap);
+      sc.left = sc.bottom = -q.shRange; sc.right = sc.top = q.shRange; sc.updateProjectionMatrix();
+      sun.shadow.map?.dispose(); sun.shadow.map = null;
+    } }
   if (renderer.shadowMap.enabled !== wantSh) {
     renderer.shadowMap.enabled = wantSh; sun.castShadow = wantSh;
     scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
@@ -336,7 +371,7 @@ async function startRace() {
     for (const t of texs) try { renderer.initTexture(t); } catch { /* not ready */ } }
   // …and one throwaway frame with culling off, so every vertex buffer is on the GPU before GO
   { const off = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; off.push(o); } });
-    try { renderer.render(scene, camera); } finally { for (const o of off) o.frustumCulled = true; } }
+    try { post.frame(scene, camera); } finally { for (const o of off) o.frustumCulled = true; } }   // through post: its targets + pass shaders warm up too
   if (two) render(0);   // 2P: one real split-screen frame too (both views, scissor) so the first countdown frame isn't the first of its kind
   setState('countdown');
 }
@@ -349,7 +384,7 @@ function endRace() {
   audio.enginesOff?.(); audio.pause?.(false);
   hud.show(false); hud.count(null); hud.banner('');
   hud2.show(false); hud2.count(null); hud2.banner('');
-  if (G.mp) { G.mp = splitView = false; In.multi(false); document.body.classList.remove('split2'); $('split').hidden = true; resize(); if (fx) fx.q = qual().fx; }
+  if (G.mp) { G.mp = splitView = false; In.multi(false); document.body.classList.remove('split2'); $('split').hidden = true; resize(); if (fx) fx.q = qual().fx; applyPost(); }
   fx?.clearSkids();
 }
 
@@ -610,7 +645,7 @@ function render(dt) {
       G.tm.update(dt, G.t);
       sun.target.position.set(f.x, f.y, f.z); sun.position.copy(sun.target.position).addScaledVector(G.sunDir, 120);
     }
-    renderer.render(scene, camera); return;
+    post.boost = 0; post.frame(scene, camera); return;
   }
   const alpha = Math.min(1, G.acc / DT);
   drawKarts(G.paused ? 1 : alpha, G.paused ? 0 : dt);
@@ -655,7 +690,8 @@ function render(dt) {
     views[j].hud.update(hudView, race);
   }
   if (!G.mp) {
-    renderer.render(scene, camera);
+    post.boost = chase.fovK;                  // the chase camera's eased boost kick (0..1) streaks the picture's edges
+    post.frame(scene, camera);
   } else {
     // two views of the one scene: top half = P1, bottom half = P2 (three's viewport y is from the bottom)
     const W = innerWidth, Hh = innerHeight / 2;
@@ -667,7 +703,7 @@ function render(dt) {
       for (const [i, v] of G.visuals.entries()) v.root.visible = vw.seen[i];
       if (G.tm.sky) G.tm.sky.position.copy(vw.cam.position);
       if (fx && !G.paused && j === 1) fx.update(0, vw.cam);   // re-billboard the particles for this camera (dt 0 = no sim step)
-      renderer.render(scene, vw.cam);
+      post.frame(scene, vw.cam);                // post is off in 2P (QUAL_MP): this is renderer.render
     }
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, innerHeight);
     renderer.info.autoReset = true;          // info() now holds the whole frame (both views)
@@ -681,7 +717,7 @@ window.__OTR = {
   get race() { return G.race; }, get track() { return G.track; }, get player() { return G.race?.player; },
   get humans() { return G.race?.humans || []; },
   get letters() { return G.race?.letters || null; }, LV,
-  THREE, scene, camera, renderer, chase, fx, audio, T, DT, In, camera2, chase2, hud2, views,
+  THREE, scene, camera, renderer, post, chase, fx, audio, T, DT, In, camera2, chase2, hud2, views,
   /** Drive the player (2P: pn 1 = player 2) with a fixed control object ({steer,throttle,brake,hopA,hopB}) or null to hand back. */
   override(c, pn = 0) { if (pn === 1) G.override2 = c; else G.override = c; },
   /** Fast-forward the sim synchronously (no rendering), then render one frame. */

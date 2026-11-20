@@ -40,6 +40,8 @@ A visual change isn't done until you've looked at the PNG (`shots/qa/<track>-she
   means 2nd place).
 - **Never bind Ctrl/Meta/Alt**, because Ctrl+W closes the tab.
 - Lights are a fixed pool, so never add, remove or hide one at runtime (everything recompiles).
+- Draw every view with `post.frame(scene, cam)` (postfx.js), never `renderer.render` directly: ULTRA's
+  post-processing and the perf tools hang off it. The sky dome writes alpha 0 (the bloom's sky mask).
   Shadow on/off applies only in `startRace`, before the warm-up.
 - The Steam Deck's draw-call budget is **≤ ~200**. Merge static scenery, instance props, and keep
   small props shadowless. Only the player's kart casts a real shadow.

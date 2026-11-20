@@ -55,6 +55,31 @@ export function loadTex(name, fallback, { repeat = null, srgb = true, anisotropy
   return tex;
 }
 
+/**
+ * The track's sky as a small equirect canvas in three's convention — what the kart paint reflects (racerart.js
+ * setKartEnv; main.js loadTrack). The sky dome looks its panorama up with u = atan(x, z) and three's equirect with
+ * u = atan(z, x): the same picture mirrored and turned a quarter (u_env = 0.25 − u_sky), so it is drawn flipped.
+ * Below the horizon: the fog colour melting into the ground's bounce colour, like the dome does.
+ */
+export function skyEnvCanvas(env = {}, skyTex = null) {
+  const hex = c => '#' + new THREE.Color(c).getHexString();
+  return cv(512, 256, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, 0, h / 2);
+    sky.addColorStop(0, hex(env.skyTop ?? 0x3b86d8)); sky.addColorStop(1, hex(env.skyHorizon ?? 0xd6ecff));
+    g.fillStyle = sky; g.fillRect(0, 0, w, h / 2);
+    const img = skyTex?.image;
+    if (img && img.width && !skyTex.userData.procedural) {
+      g.save(); g.translate(w, 0); g.scale(-1, 1);
+      for (const ox of [0.75 * w, -0.25 * w]) g.drawImage(img, ox, (env.skyShift ?? 0) * h, w, h);
+      g.restore();
+    }
+    const fog = hex(env.fog ?? env.skyHorizon ?? 0xcfe6ff), gnd = new THREE.Color(env.hemiGround ?? 0xc8a870);
+    const lo = g.createLinearGradient(0, h * 0.48, 0, h);
+    lo.addColorStop(0, fog); lo.addColorStop(0.16, hex(gnd)); lo.addColorStop(1, hex(gnd.multiplyScalar(0.62)));
+    g.fillStyle = lo; g.fillRect(0, h * 0.5, w, h * 0.5);
+  });
+}
+
 function cv(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h); return c;
@@ -122,6 +147,28 @@ export const PROC = {
   startline: () => cv(128, 32, (g, w, h) => { const sq = 16; for (let y = 0; y < h; y += sq) for (let x = 0; x < w; x += sq) { g.fillStyle = ((x + y) / sq) & 1 ? '#111' : '#fff'; g.fillRect(x, y, sq, sq); } }),
 };
 
+/* =============================================================== ULTRA surfaces */
+// Relief and a sun sheen for the road, the shoulders and the terrain. Only when buildTrackMesh gets `rich` (main.js:
+// the ULTRA tier, 1P) — FANCY and FAST keep the flat Lambert surfaces they always had. The normal maps are derived
+// from the albedo textures (tools/normalgen.py → assets/tex/n/<name>.jpg) and tile with them; the diffuse term of
+// MeshPhong is MeshLambert's, so a surface keeps its colour and gains shape + a highlight toward the sun.
+// name: [normal strength, specular colour, shininess]
+const SURF = {
+  road_beach: [1.0, 0x2e2e2a, 30], road_ice: [0.6, 0x9fb4d0, 80], road_volcano: [1.0, 0x30241c, 26], road_castle: [1.0, 0x3a3632, 36],
+  road_jungle: [0.9, 0x1c1812, 16], road_bedroom: [0.6, 0x555555, 60],
+  sand: [0.8, 0x2a2418, 18], grass: [0.7, 0x101808, 12], snow: [0.7, 0x8090b0, 40], rock_volcanic: [1.0, 0x241c18, 20],
+  jungle: [0.7, 0x101808, 12], carpet: [0.8, 0x000000, 8], castle_floor: [1.0, 0x2c2a28, 30], mud: [0.9, 0x3a3028, 50],
+  quilt: [0.8, 0x000000, 8], wood: [0.7, 0x2a2018, 30],
+};
+const flatNormal = () => cv(4, 4, (g, w, h) => { g.fillStyle = '#8080ff'; g.fillRect(0, 0, w, h); });
+/** The material of a big lit surface: Lambert, or (rich + a normal map exists for this texture) Phong with relief. */
+function surfaceMat(texName, tex, params, rich) {
+  const S = rich && SURF[texName];
+  if (!S) return new THREE.MeshLambertMaterial({ map: tex, ...params });
+  const n = loadTex('n/' + texName, flatNormal, { srgb: false, anisotropy: 4 });
+  return new THREE.MeshPhongMaterial({ map: tex, normalMap: n, normalScale: new THREE.Vector2(S[0], S[0]), specular: S[1], shininess: S[2], ...params });
+}
+
 /* =============================================================== themes */
 /** Per-theme defaults; a track's `env` / `tex` / `terrain` override. Tracks agents: add yours. */
 export const THEMES = {
@@ -158,7 +205,7 @@ export const WALLS = {
 /**
  * @returns {Promise<{group, update(dt,t), groundAt(x,z), isClear(x,z,r), stats, env}>}
  */
-export async function buildTrackMesh(track, { scene } = {}) {
+export async function buildTrackMesh(track, { scene, rich = false } = {}) {
   const def = track.def, theme = THEMES[track.theme] || THEMES.default;
   const env = { ...theme, ...(def.env || {}) };
   const texNames = { road: theme.road, ground: theme.ground, grass: theme.grass, ...(def.tex || {}) };
@@ -207,7 +254,7 @@ export async function buildTrackMesh(track, { scene } = {}) {
 
   // ------------------------------------------------ road
   const roadTex = loadTex(texNames.road, null);
-  const roadMat = new THREE.MeshLambertMaterial({ map: roadTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const roadMat = surfaceMat(texNames.road, roadTex, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, rich);
   // a real (tileable, line-free) road texture tiles every ROAD_TILE m; the procedural one spans the width
   const ROAD_TILE = 6;
   let roadGeo = ribbon({ a: k => HW[k], b: k => -HW[k], cols: 2, vScale: 1 / ROAD_TILE, u1: HW[0] * 2 / ROAD_TILE });
@@ -233,7 +280,7 @@ export async function buildTrackMesh(track, { scene } = {}) {
   const groundTexName = texNames.ground;
   for (const surf of surfSet) {
     const tex = loadTex(texNames[surf] || surf, PROC[surf] || PROC.sand);
-    const mat = new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const mat = surfaceMat(texNames[surf] || surf, tex, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }, rich);
     const vs = 1 / 8;
     const gL = ribbon({ a: k => HW[k] + track.OFFL[k] + 0.5, b: k => HW[k] - 0.2, vScale: vs, u0: 0, u1: (track.OFFL[0] + 0.7) / 8, keep: k => track.props[k].surfL === surf && track.OFFL[k] > 0 });
     const gR = ribbon({ a: k => -HW[k] + 0.2, b: k => -HW[k] - track.OFFR[k] - 0.5, vScale: vs, u0: 0, u1: (track.OFFR[0] + 0.7) / 8, keep: k => track.props[k].surfR === surf && track.OFFR[k] > 0 });
@@ -500,7 +547,7 @@ export async function buildTrackMesh(track, { scene } = {}) {
     for (let i = 0; i < pa.count; i++) uva.setXY(i, pa.getX(i) / 9, pa.getZ(i) / 9);
     g.computeVertexNormals();
     const tex = loadTex(groundTexName, null);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }));
+    const m = new THREE.Mesh(g, surfaceMat(groundTexName, tex, { vertexColors: true }, rich));
     m.receiveShadow = true; m.name = 'terrain';
     group.add(m);
   }
@@ -534,13 +581,13 @@ export async function buildTrackMesh(track, { scene } = {}) {
       mat = new THREE.ShaderMaterial({
         uniforms: { map: { value: tex }, fogc: { value: new THREE.Color().setHex(env.fog ?? 0xcfe6ff, THREE.LinearSRGBColorSpace) }, shift: { value: env.skyShift ?? 0 } },
         vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: 'uniform sampler2D map; uniform vec3 fogc; uniform float shift; varying vec3 vP; void main(){ vec3 d = normalize(vP); float u = atan(d.x, d.z) * 0.1591549 + 0.5; float v = clamp(0.5 + asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + shift, 0.002, 0.998); vec3 c = texture2D(map, vec2(u, v)).rgb; c = mix(c, fogc, (1.0 - smoothstep(-0.02, 0.05, d.y)) * 0.9); gl_FragColor = vec4(c, 1.0); }',
+        fragmentShader: 'uniform sampler2D map; uniform vec3 fogc; uniform float shift; varying vec3 vP; void main(){ vec3 d = normalize(vP); float u = atan(d.x, d.z) * 0.1591549 + 0.5; float v = clamp(0.5 + asin(clamp(d.y, -1.0, 1.0)) * 0.3183099 + shift, 0.002, 0.998); vec3 c = texture2D(map, vec2(u, v)).rgb; c = mix(c, fogc, (1.0 - smoothstep(-0.02, 0.05, d.y)) * 0.9); gl_FragColor = vec4(c, 0.0); }',   // alpha 0 = "this pixel is sky" (postfx.js bloom mask; the canvas has no alpha)
         side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
       });
     } else mat = new THREE.ShaderMaterial({
       uniforms: { top: { value: new THREE.Color(env.skyTop) }, hor: { value: new THREE.Color(env.skyHorizon) } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 hor; varying vec3 vP; void main(){ float h = clamp(vP.y*1.6+0.05,0.0,1.0); gl_FragColor = vec4(mix(hor, top, pow(h,0.7)),1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 hor; varying vec3 vP; void main(){ float h = clamp(vP.y*1.6+0.05,0.0,1.0); gl_FragColor = vec4(mix(hor, top, pow(h,0.7)),0.0); }',
       side: THREE.BackSide, depthWrite: false, fog: false,
     });
     const m = new THREE.Mesh(g, mat); m.name = 'sky'; m.renderOrder = -1; m.frustumCulled = false;

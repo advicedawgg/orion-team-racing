@@ -32,10 +32,13 @@ const BASE = process.env.BASE || 'http://192.168.15.78:8960/';
 const PERF_HOOK = () => {
   const O = window.__OTR, r = O.renderer, gl = r.getContext();
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  const orig = r.render.bind(r), pend = [];
+  // main.js draws every view through post.frame (postfx.js): one call per view whether ULTRA's post passes run or
+  // not, and renderer.info then holds the whole view, quad passes included. Older builds: renderer.render itself.
+  const host = O.post?.frame ? O.post : r, key = host === r ? 'render' : 'frame';
+  const orig = host[key].bind(host), pend = [];
   const S = window.__perf = { frames: [], gpuOK: !!ext };
   let open = null, vi = 0;
-  r.render = (s, c) => {
+  host[key] = (s, c) => {
     const nv = O.G.mp && O.race ? 2 : 1;          // views per game frame
     if (vi === 0 && ext && pend.length < 8) { open = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, open); }
     const t0 = performance.now();

@@ -986,7 +986,7 @@ function resume(silent) {
 
 /* ---------------------------------------------------------------- settings + controls */
 const AUTO_LBL = { easy: 'EASY ONLY', on: 'ALWAYS', off: 'OFF' };
-const QUAL_LBL = { auto: 'AUTO', high: 'FANCY', low: 'FAST' };   // qa agent: main.js setQuality()
+const QUAL_LBL = { auto: 'AUTO', ultra: 'ULTRA', high: 'FANCY', low: 'FAST' };   // qa agent: main.js setQuality()
 function showSettings() {
   const s = S.settings();
   const vol = (k, lbl) => `<div class="opt" data-nav data-adj data-k="${k}" data-key="${k}"><span class="lbl">${lbl}</span>
@@ -1000,7 +1000,7 @@ function showSettings() {
         ${vol('master', 'VOLUME')}${vol('music', 'MUSIC')}${vol('sfx', 'EFFECTS')}
         ${tog('autoAccel', 'AUTO-GO', AUTO_LBL[s.autoAccel] || 'EASY ONLY', 'kart drives forward by itself')}
         ${tog('kidAssist', 'KID HELPER', s.kidAssist ? 'ON' : 'OFF', 'easy turbos + steering help')}
-        ${tog('quality', 'GRAPHICS', QUAL_LBL[s.quality] || 'AUTO', 'FAST = smoother on small computers')}
+        ${tog('quality', 'GRAPHICS', QUAL_LBL[s.quality] || 'AUTO', 'ULTRA = extra shiny · FAST = smoother')}
       </div>
       <div class="res-btns"><button class="mbtn" data-nav data-act="controls" data-key="controls">CONTROLS</button><button class="mbtn big" data-nav data-act="back" data-key="back">◀ BACK</button></div>
     </div>`, {
@@ -1030,7 +1030,7 @@ function showSettings() {
     const k = row.dataset.k, s2 = S.settings();
     if (k === 'master' || k === 'music' || k === 'sfx') { setVal(k, s2[k] + d * 0.1); sfx(k === 'music' ? 'menu_move' : 'star'); return; }
     if (k === 'autoAccel') { const o = ['easy', 'on', 'off']; const v = o[(o.indexOf(s2.autoAccel) + d + 3) % 3]; S.setSetting(k, v); row.querySelector('.val').textContent = AUTO_LBL[v]; }
-    else if (k === 'quality') { const o = ['auto', 'high', 'low']; const v = o[(Math.max(0, o.indexOf(s2.quality)) + d + 3) % 3]; S.setSetting(k, v); row.querySelector('.val').textContent = QUAL_LBL[v]; if (!api.Q.has('q')) api.setQuality?.(v); }
+    else if (k === 'quality') { const o = ['auto', 'ultra', 'high', 'low']; const v = o[(Math.max(0, o.indexOf(s2.quality)) + d + o.length) % o.length]; S.setSetting(k, v); row.querySelector('.val').textContent = QUAL_LBL[v]; if (!api.Q.has('q')) api.setQuality?.(v); }
     else { const v = !s2[k]; S.setSetting(k, v); row.querySelector('.val').textContent = v ? 'ON' : 'OFF'; }
     sfx('menu_move');
   }

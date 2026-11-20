@@ -31,6 +31,7 @@ src/ai.js             PURE AI driver (racing line, drifting, items)             
 src/input.js          keyboard + Gamepad API + touch → abstract controls        (core)
 src/camera.js         chase camera                                              (core)
 src/fx.js             particles: drift sparks, exhaust flames, dust, skid marks (core)
+src/postfx.js         ULTRA post-processing: bloom, boost streaks, vignette, grade; post.frame() draws every view (core)
 src/trackmesh.js      track data → road/walls/terrain meshes                    (core → tracks agent)
 src/tracks/*.js       one file per track (data only)                            (tracks agents)
 src/tracks/index.js   track registry (TRACKS) — the gate races every entry      (core; tracks agents append)
@@ -52,6 +53,7 @@ tools/balance.js      win share / spread / star economy / kid bots over N races 
 tools/kidbots.js      kidBot + wobblyKid: models of a young player for the gate  (balance agent)
 tools/check-letters.js  O-T-R letters gate (run by check.js) + tools/shot-letters.mjs chase shots (ui)
 tools/shot.mjs        screenshot through the GPU headless Chrome                 (core)
+tools/normalgen.py    albedo texture → tileable normal map (assets/tex/n/), for ULTRA's relief surfaces (core)
 tools/slide-test.mjs  scripted power slide in the real browser, 3 turbos + shots (core)
 tools/ui-test.mjs     menu/HUD browser driver: screens, key/pad/tap flows, cup, time trial (ui agent)
 tools/twoplayer-test.mjs  2P split screen end to end: fake pads, keyboard split, join, cup (multiplayer agent)
@@ -1274,11 +1276,41 @@ GPU browser over WebRTC; 1-lap races):
 
 ## Quality, camera, loading (QA agent)
 
-- **Quality** (`main.js` `QUAL`, `setQuality(v)` also on `__OTR` and the menu api; URL `?q=low|high|auto`;
-  save `settings.quality`): `low` = pixel ratio ×0.85, no real-time shadow (player gets a blob), `fx.q = 0.5`
-  (half the particles), AI karts culled at 150 m (230 m high). `auto` = high until the median rAF interval over
-  two consecutive 2 s windows of racing exceeds 20.5 ms, then low for the session (never back up). Pixel ratio +
-  particles apply at once; shadows only in `startRace` (the toggle recompiles every shader; compileAsync pays).
+- **Quality** (`main.js` `QUAL`, `setQuality(v)` also on `__OTR` and the menu api; URL `?q=low|high|ultra|auto`;
+  save `settings.quality`; Settings → GRAPHICS shows AUTO / ULTRA / FANCY / FAST):
+  - `low` (FAST) = pixel ratio ×0.85, no real-time shadow (player gets a blob), `fx.q = 0.5` (half the particles),
+    AI karts culled at 150 m (230 m otherwise).
+  - `high` (FANCY) = the picture the game had before 2026-11-20, unchanged.
+  - `ultra` = `high` + the ULTRA picture below (post-processing, relief surfaces, a wider sun shadow).
+  - `auto` = a ladder, ultra → high → low, one step DOWN for the session (never back up) when the median rAF
+    interval over two consecutive 2 s windows of racing exceeds 20.5 ms; at ultra also when more than 1 frame in 8
+    is late, so a machine that cannot hold ULTRA lands on exactly the old `high`. Touch devices
+    (`pointer: coarse`, `?touch=1`) start the ladder at `high`.
+  Pixel ratio, particles and post apply at once (post compiles nothing); shadows (on/off, range, map size) only in
+  `startRace` (the toggle recompiles every shader; compileAsync pays); relief surfaces are chosen in `loadTrack`.
+  2P split screen never gets post, relief surfaces or the real-time shadow (`QUAL_MP`).
+- **The ULTRA picture** (2026-11-20; measured cost in README.md "Performance"):
+  - **Post** (`src/postfx.js`, `post.frame(scene, cam)` — main.js draws EVERY view through it; off = plain
+    `renderer.render`). On: scene → 4× MSAA target → bright pass ½ → ¼ → ⅛ → 1/16 → tent upsamples blended back
+    (`scatter`) → composite (screen-blend bloom, boost streaks driven by `chase.fovK`, vignette, +6 % saturation,
+    light S-curve, dither). The scene target carries three's XR flag and `internalFormat RGBA8`: three then renders
+    into it exactly as into the canvas (per-material tone mapping + sRGB, `toneMapped:false` respected), so effects
+    at 0 = the FANCY frame and the program cache key is the canvas's — no second set of shaders. What blooms:
+    brightest channel over `thr`, ×`white` (0.22) when unsaturated, ×`sky` (0.08) on sky pixels — **the sky dome
+    writes alpha 0** as that mask (the canvas has no alpha). Per track: env `bloom` / `bloomThr` / `vignette`
+    (`post.setLook`). Test tools that time a frame wrap `post.frame`, not `renderer.render` (`playtest.mjs`).
+  - **Relief surfaces** (`trackmesh.js` `SURF` / `surfaceMat`, `buildTrackMesh({ rich })`): road, shoulders and
+    terrain become MeshPhong with a normal map and a per-texture specular (same diffuse term as Lambert).
+    The normal maps are derived from the albedo by `tools/normalgen.py` → `assets/tex/n/<name>.jpg` (no
+    generation; roads 1024 px, the rest 512 px, 2.9 MB in all, loaded only with their track and only in ULTRA).
+    A texture with no `SURF` entry stays Lambert. `?rich=0` / `?post=0` switch either off for A/B.
+  - **Sun shadow** ±60 m at 3072² (±42 m at 2048² otherwise): about the same texel size, 43 % more reach.
+- **Kart paint reflects the sky, every tier** (`racerart.js` `setKartEnv`, `trackmesh.js` `skyEnvCanvas`):
+  `MAT.paint/gold/jelly` get the track's sky as an equirect CANVAS texture (not a PMREM target: the race, menu
+  stage and portrait renderers each prefilter their own copy), specular half only (`lights_fragment_maps` patched:
+  no IBL irradiance, so racer colours stay as tuned), `envMapIntensity` 0.5–0.6 — the karts are flat-panelled and a
+  strong reflection just fades a whole panel (tried 1.5; real-metal gold also tried: a painted LDR sky turns it
+  cream). Tyres are a lathed profile with rolled shoulders, 24 sides (were 12-sided cylinders).
 - **Race warm-up** (`startRace`): `compileAsync` → `renderer.initTexture` for every texture in the scene → one
   render with frustum culling off (uploads every vertex buffer). `loadTrack` awaits `texturesReady()` (trackmesh:
   every `loadTex` image in flight, 5 s cap) so a jpg can't land mid-race. `loadTrack` disposes the old track's

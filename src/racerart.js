@@ -8,18 +8,52 @@ import * as THREE from 'three';
 
 /* ------------------------------------------------------------------ materials */
 // Shared across ALL racers. Vertex colours carry the palette, so eight racers = these four
-// materials + one face atlas each. No metalness: there's no env map and metal goes black.
+// materials + one face atlas each. The glossy ones reflect the sky (setKartEnv below); the paint stays a dielectric.
 export const MAT = {
-  paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0 }),
+  paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0 }),
   matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   jelly: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: true, opacity: 0.88,
     emissive: 0x5a1040, emissiveIntensity: 0.5 }),
-  // the GOLD kart paint (unlocked by the O-T-R letters): glossy + a warm self-glow instead of metalness (no env map)
+  // the GOLD kart paint (unlocked by the O-T-R letters): glossy + a warm self-glow rather than real metalness (tried
+  // 2026-11-20 with the sky reflection: a painted LDR sky turns metal gold pale cream)
   gold: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.15, emissive: 0x7a5000, emissiveIntensity: 0.75 }),
 };
 MAT.gold.name = 'racer-gold';
 MAT.paint.name = 'racer-paint'; MAT.matte.name = 'racer-matte'; MAT.glow.name = 'racer-glow'; MAT.jelly.name = 'racer-jelly';
+
+/* ------------------------------------------------------------------ sky reflections on the paint */
+// The glossy materials reflect the track's sky (main.js loadTrack → setKartEnv(canvas); a plain blue sky until then).
+// The env map is an ordinary equirect canvas texture, NOT a PMREM render target: three renderers draw racers (the
+// race, the menu stage, the portraits) and each prefilters its own copy on first use, so one shared material works
+// in all of them. Only the SPECULAR half of the image-based light is used: the diffuse ambient stays the hemisphere
+// light's, which every racer colour was tuned under — the paint gains a sky sheen and loses nothing.
+const ENV_MATS = [MAT.paint, MAT.gold, MAT.jelly];
+const ENV_K = { 'racer-paint': 0.5, 'racer-gold': 0.6, 'racer-jelly': 0.6 };   // a sheen, not a mirror: the karts are flat-panelled, a strong reflection just fades a whole panel
+{
+  const lfm = THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', '');
+  for (const m of ENV_MATS) {
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', lfm); };
+    m.customProgramCacheKey = () => 'kart-env-spec';
+    m.envMapIntensity = ENV_K[m.name];
+  }
+}
+let envTex = null;
+/** Point the kart paint's reflections at a new sky: a 2:1 equirect canvas in three's convention (trackmesh.js skyEnvCanvas). */
+export function setKartEnv(canvas) {
+  const old = envTex;
+  envTex = new THREE.CanvasTexture(canvas);
+  envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.colorSpace = THREE.SRGBColorSpace; envTex.name = 'kart-env';
+  for (const m of ENV_MATS) { if (!m.envMap) m.needsUpdate = true; m.envMap = envTex; }
+  old?.dispose();   // frees every renderer's prefiltered copy of the old sky
+}
+if (typeof document !== 'undefined') {   // menus and portraits before any track has loaded: a plain sunny sky over warm ground
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, '#3b86d8'); gr.addColorStop(0.46, '#d6ecff'); gr.addColorStop(0.5, '#f4f6f2'); gr.addColorStop(0.54, '#c9b796'); gr.addColorStop(1, '#8f7c62');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
+  setKartEnv(c);
+}
 
 const atlasMats = new Map();
 export function atlasMat(id) {

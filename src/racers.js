@@ -19,6 +19,7 @@
 //                   └ extras (tail, tentacles, energy rings…)
 import * as THREE from 'three';
 import { MAT, atlasMat, rbox, mapBoxUV, HEAD_FACES, taper, starGeo, Mesher } from './racerart.js';
+export { setKartEnv } from './racerart.js';   // main.js: the track's sky, reflected in the paint
 
 /* ======================================================================= roster */
 export const RACERS = [
@@ -141,12 +142,15 @@ export function buildRacer(id, { hd = false, paint = null } = {}) {
 }
 
 function wheelGeo(m, W, s, c, x = 0) {
-  const tyre = new THREE.CylinderGeometry(W.r, W.r, W.w, 12);
+  // a round tyre with rolled shoulders (a lathed profile, 24 sides) instead of a 12-sided can
+  const hw = W.w / 2, b = Math.min(W.w * .3, W.r * .3);
+  const prof = [[0, -hw], [W.r - b, -hw], [W.r - b * .3, -hw + b * .3], [W.r, -hw + b], [W.r, hw - b], [W.r - b * .3, hw - b * .3], [W.r - b, hw], [0, hw]];
+  const tyre = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 24);
   m.add(MAT.matte, tyre, TYRE, [x, 0, 0], [0, 0, Math.PI / 2]);
   // hub: accent colour, pushed to the outside face; Mum's karts get tidy whitewalls
   const hubC = c.look.hub ?? c.col.accent;
-  m.add(MAT.matte, new THREE.CylinderGeometry(W.r * .55, W.r * .55, W.w * .5, 8), hubC, [x + s * W.w * .3, 0, 0], [0, 0, Math.PI / 2]);
-  if (c.look.whitewall) m.add(MAT.matte, new THREE.CylinderGeometry(W.r * .8, W.r * .8, W.w * .3, 12), 0xf4f4f4, [x + s * W.w * .37, 0, 0], [0, 0, Math.PI / 2]);
+  m.add(MAT.matte, new THREE.CylinderGeometry(W.r * .55, W.r * .55, W.w * .5, 16), hubC, [x + s * W.w * .3, 0, 0], [0, 0, Math.PI / 2]);
+  if (c.look.whitewall) m.add(MAT.matte, new THREE.CylinderGeometry(W.r * .8, W.r * .8, W.w * .3, 24), 0xf4f4f4, [x + s * W.w * .37, 0, 0], [0, 0, Math.PI / 2]);
   // tread blocks: a few chunky lugs so the spin actually reads
   for (let i = 0; i < 5; i++) {
     const a = i / 5 * TAU;

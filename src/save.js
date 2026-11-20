@@ -9,7 +9,7 @@
 //     shortcuts: { <trackId>: [branchId, …] },          // branches the player has driven (minimap shows them)
 //     letters: { <trackId>: true },                     // O-T-R: all three letters collected in one finished race
 //     settings: { master, music, sfx (0..1), autoAccel: 'easy'|'on'|'off', kidAssist: bool,
-//                 difficulty: 'easy'|'medium'|'hard', quality: 'auto'|'high'|'low',   (hd/hdDefaultV: retired 2026-11-09, HD always)
+//                 difficulty: 'easy'|'medium'|'hard', quality: 'auto'|'ultra'|'high'|'low',   (hd/hdDefaultV: retired 2026-11-09, HD always)
 //                 mpAuto: [p1, p2], mpHelper: [p1, p2] (2 PLAYERS join screen, per player; absent until toggled),
 //                 paint: 'std'|'gold'|'rainbow' (the player's kart, once unlocked) },
 //     lastRacer, lastTrack,

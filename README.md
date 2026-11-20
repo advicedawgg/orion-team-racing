@@ -180,8 +180,32 @@ The whole game frame (input, sim, particles, HUD and render) takes 2–2.5 ms of
   everyone else), half the particles, and draws AI karts out to 150 m instead of 230 m. On the
   castle that is 141 draw calls at the grid (down from 167), 48 mid-race (down from 71), and GPU
   0.68 ms (down from 0.86).
-- **AUTO** starts at FANCY and switches to FAST for the rest of the session if the median frame
-  time stays above ~20 ms for 4 s of racing.
+- **FANCY** is the picture the game had before ULTRA existed, at the cost in the table above.
+- **ULTRA** *(2026-11-20)* adds post-processing (bloom on flames, sparks, boost pads and item glows;
+  the picture's edges streak during a boost; a vignette and a light grade — `src/postfx.js`),
+  relief-mapped road, shoulders and terrain with a sun sheen (`src/trackmesh.js` `SURF`, normal maps
+  from `tools/normalgen.py`), and a wider sun shadow (±60 m at 3072² instead of ±42 m at 2048²).
+  1 player only: split screen keeps its own lean settings.
+- **AUTO** starts at ULTRA and steps down one level for the rest of the session (ULTRA → FANCY →
+  FAST) if the median frame time stays above ~20 ms for 4 s of racing; at ULTRA also if more than
+  1 frame in 8 is late, so a machine that can't hold it lands on FANCY, exactly as before. Phones and
+  tablets start at FANCY.
+
+ULTRA against FANCY, same session (2026-11-20, `tools/playtest.mjs --perf --max 60 --query q=ultra|high`).
+The card is shared, so read the GPU column as a delta (about +0.3 to +0.4 ms on the B60):
+
+| track | draw calls grid FANCY → ULTRA | draw calls mid-race p50 FANCY → ULTRA | GPU ms p50 FANCY → ULTRA |
+|---|---|---|---|
+| Bubbly Beach | 152 → 160 | 63 → 74 | 0.76 → 1.10 |
+| Ice Cream Peaks | 143 → 151 | 62 → 70 | 0.78 → 1.12 |
+| Taco Volcano | 142 → 150 | 65 → 75 | 0.98 → 1.17 |
+| King Dad's Castle | 158 → 166 | 72 → 80 | 0.97 → 1.33 |
+| Star Road | 142 → 150 | 59 → 70 | 0.74 → 1.03 |
+| Jungle Jumble | 145 → 153 | 69 → 78 | 0.95 → 1.35 |
+| Toy Box Turbo | 144 → 152 | 63 → 72 | 1.18 → 1.14 (noise) |
+
+Where ULTRA's cost goes (castle, GPU ms p50): post +0.31, the bigger shadow map +0.1 to +0.17, relief
+surfaces +0.07. The 8 extra draw calls are the post passes. Not yet measured on the Steam Deck itself.
 
 **2 players** (`tools/playtest.mjs --perf --query players=2`, AI driving both players; same session
 as the 1P numbers above). Two views mean about twice the draw calls, so 2P always runs without
