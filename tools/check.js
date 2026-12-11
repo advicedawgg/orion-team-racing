@@ -6,6 +6,7 @@
 //      heights, pads / item rows / star rows on the road, checkpoints ordered, grid on the road,
 //      every jump clearable at the speed you can reach there.
 //      + the O-T-R letters (tools/check-letters.js): on the road, never near a gap / fall edge, a scripted run collects all three.
+//      + the Time Trial extras (tools/check-crates.js): Time Crates on the road, medal targets hold, King Dad's ghost replays in the corridor.
 //   2. a headless 8-AI race per difficulty through the real sim: everyone finishes 3 laps inside
 //      a time limit, nobody is stuck > 3 s, lap times are sane, the AI actually power-slides and
 //      fires turbos.
@@ -21,6 +22,7 @@ import { kidBot, wobblyKid } from './kidbots.js';
 import { runItemChecks } from './check-items.js';
 import { runBranchGeometry, runBranchRaces } from './check-branches.js';
 import { runLetterChecks } from './check-letters.js';
+import { runCrateChecks } from './check-crates.js';
 import { fixtureDef } from './fixtures/branches.js';
 
 const args = process.argv.slice(2);
@@ -237,6 +239,8 @@ for (const def of [...TRACKS, fixtureDef()]) {
   if (tr.branches.length) runBranchRaces(tr, ok, warn, { ENTRANTS, SEED, ITEMS, QUIET });
   // O-T-R letters (tools/check-letters.js): every shipped track has three, on the road, collectable in one race
   if (TRACKS.includes(def)) runLetterChecks(tr, ok, warn, { SEED, QUIET });
+  // Time Trial extras (tools/check-crates.js): the Time Crates on the road + medal targets vs scripted runs, King Dad's ghost file
+  if (TRACKS.includes(def)) runCrateChecks(tr, ok, warn, { SEED, QUIET });
 }
 
 console.log(`\n${fails ? 'FAIL' : 'PASS'} — ${fails} failing check(s), ${warns} warning(s)`);

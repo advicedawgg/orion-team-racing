@@ -19,6 +19,9 @@
 //   race.ui = [{ text, ms, cls, icon, kart, warn, key, on }]  — a queue a PURE module (items.js)
 //     may push to; the HUD drains it every frame and shows entries whose `kart` is the player or
 //     absent. `warn:true` entries call hud.warn(key, on ? text : null).
+//   Time Crates: when race.crates (crates.js) follows this HUD's kart, a crate counter (n/N) sits under the clock; the
+//                                          clock tints ice-blue while it's frozen (view.frozen) with a frosty edge, and
+//   hud.freeze(text, { all, n, total })  — the big clock-icon "+1" (or "ALL CRATES! +3") pop for a smashed crate (main.js).
 //   O-T-R letters: when race.letters (letters.js) follows this HUD's kart, three letter slots sit left of the
 //                                          stars and light up in each letter's colour as they're collected.
 //   hud.menuOwnsResults = true          — set by menu.js: hud.results() then only hides the stub panel.
@@ -31,6 +34,7 @@
 // entries reach every half before they're cleared.
 
 import { letterSVG } from './letters.js';
+import { crateSVG, clockSVG } from './crates.js';
 
 const ORD = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
 export const ordSuffix = n => (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
@@ -84,6 +88,7 @@ export function createHud(root, { pn = 0 } = {}) {
       <div class="hx-lap"><small>LAP</small><b id="hLap">1</b><i id="hLaps">/3</i></div>
       <div class="hx-time" id="hTime">0:00.00</div>
       <div class="hx-best" id="hBest"></div>
+      <div class="hx-crates" id="hCrates" hidden>${crateSVG()}<b id="hCrN">0</b><i id="hCrT">/0</i></div>
       <ol class="hx-laps" id="hLapList"></ol>
     </div>
     <div class="hx-ranks" id="hRanks"></div>
@@ -102,12 +107,15 @@ export function createHud(root, { pn = 0 } = {}) {
     <div class="hx-event" id="hEvent"></div>
     <div class="hx-warn" id="hWarn"></div>
     <div class="hx-wrong" id="hWrong"><span class="arr">↶</span>TURN AROUND!</div>
-    <div class="hx-results" id="hResults"></div>`;
+    <div class="hx-results" id="hResults"></div>
+    <div class="hx-frost" id="hFrost"></div>
+    <div class="hx-freeze" id="hFreeze">${clockSVG()}<b></b><small></small></div>`;
   const $ = id => root.querySelector('#' + id);
   const el = { lap: $('hLap'), laps: $('hLaps'), lapList: $('hLapList'), place: $('hPlace'), time: $('hTime'), stars: $('hStars'), starsBox: $('hStarsBox'),
     meter: $('hMeter'), charge: $('hCharge'), red: $('hRed'), pips: $('hPips'), boost: $('hBoost'), count: $('hCount'), banner: $('hBanner'),
-    event: $('hEvent'), warn: $('hWarn'), wrong: $('hWrong'), results: $('hResults'), ranks: $('hRanks'), map: $('hMap'), item: $('hItem'), pop: $('hPop'), ctr: $('hCtr') };
-  let last = {}, bannerT = null, eventT = null, popT = null, countT = null;
+    event: $('hEvent'), warn: $('hWarn'), wrong: $('hWrong'), results: $('hResults'), ranks: $('hRanks'), map: $('hMap'), item: $('hItem'), pop: $('hPop'), ctr: $('hCtr'),
+    crates: $('hCrates'), crN: $('hCrN'), crT: $('hCrT'), frost: $('hFrost'), freeze: $('hFreeze') };
+  let last = {}, bannerT = null, eventT = null, popT = null, countT = null, freezeT = null;
   const set = (k, v, f) => { if (last[k] !== v) { last[k] = v; f(v); } };
   const warns = new Map();
   let itemHud = null, itemTried = false;
@@ -181,6 +189,11 @@ export function createHud(root, { pn = 0 } = {}) {
       const [x, y] = mapCache.P(race.ghostPos.x, race.ghostPos.z);
       g.fillStyle = 'rgba(223,244,255,.75)'; g.strokeStyle = 'rgba(11,16,32,.6)'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, 6.5, 0, 7); g.fill(); g.stroke();
+    }
+    if (race.dadPos) {     // King Dad's ghost (menu.js, Time Trial extras): a gold dot
+      const [x, y] = mapCache.P(race.dadPos.x, race.dadPos.z);
+      g.fillStyle = 'rgba(255,210,63,.9)'; g.strokeStyle = 'rgba(90,58,0,.85)'; g.lineWidth = 2.5;
+      g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); g.stroke();
     }
     for (const k of race.order.slice().reverse()) {
       if (k.isPlayer) { hum.push(k); continue; }
@@ -281,6 +294,7 @@ export function createHud(root, { pn = 0 } = {}) {
       set('pips', v.drift ? v.turbos : -1, n => { [...el.pips.children].forEach((u, i) => u.classList.toggle('on', i < n)); });
       el.boost.style.transform = `scaleX(${Math.min(1, (v.boostT || 0) / 3)})`;
       set('fin', !!v.finished, f => root.classList.toggle('fin', f));
+      set('frozen', !!v.frozen, f => { el.time.classList.toggle('frozen', f); el.frost.classList.toggle('on', f); });
       if (!race) return;
       const P = meOf(race);
       if (P) {
@@ -298,6 +312,14 @@ export function createHud(root, { pn = 0 } = {}) {
           const was = el.ctr.dataset.m || '000';
           el.ctr.innerHTML = [0, 1, 2].map(i => `<i class="${m[i] === '1' ? 'on' : ''}${m[i] === '1' && was[i] !== '1' ? ' bump' : ''}">${letterSVG(i, { on: m[i] === '1' })}</i>`).join('');
           el.ctr.dataset.m = m; el.ctr.classList.toggle('all', m === '111');
+        });
+        // Time Crates (crates.js): the counter under the clock
+        const Cr = race.crates, mineC = !!Cr && Cr.kart === P && Cr.total > 0;
+        set('crOn', mineC, on => { el.crates.hidden = !on; });
+        if (mineC) set('crN', Cr.n + '/' + Cr.total, () => {
+          el.crN.textContent = Cr.n; el.crT.textContent = '/' + Cr.total;
+          el.crates.classList.toggle('all', Cr.all);
+          el.crates.classList.remove('bump'); void el.crates.offsetWidth; if (Cr.n) el.crates.classList.add('bump');
         });
         api.warn('lock', P.lockedBy > 0 && !P.finished ? 'ROCKET! WATCH OUT!' : null);
         api.warn('tnt', P.tnt && !P.finished ? `HOP! HOP! HOP! ${Math.max(0, (P.tnt.need || 5) - (P.tnt.hops || 0))}` : null);
@@ -337,6 +359,15 @@ export function createHud(root, { pn = 0 } = {}) {
       void el.event.offsetWidth;
       el.event.className = 'hx-event on ' + cls;
       clearTimeout(eventT); eventT = setTimeout(() => { el.event.className = 'hx-event'; }, ms);
+    },
+    /** Time Crates: the big freeze pop (a clock + "+1"; all = the ALL CRATES! bonus) */
+    freeze(text, { all = false, n, total } = {}) {
+      const f = el.freeze;
+      f.querySelector('b').textContent = text;
+      f.querySelector('small').textContent = all ? 'ALL CRATES!' : n != null ? `${n}/${total}` : '';
+      f.className = 'hx-freeze'; void f.offsetWidth;
+      f.className = 'hx-freeze on' + (all ? ' all' : '');
+      clearTimeout(freezeT); freezeT = setTimeout(() => { f.className = 'hx-freeze'; }, all ? 2400 : 1150);
     },
     warn(key, text) {
       if ((warns.get(key) || null) === (text || null)) return;

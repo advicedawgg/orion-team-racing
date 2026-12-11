@@ -145,6 +145,8 @@ export default {
   // O-T-R letters (DESIGN.md "Track data format" → letters): C on the desk among the crayons, T in the dark under the
   // bed (the outside of its long right curve), R on the outside of the rug wiggles' right kink.
   letters: [{ at: A.desk + 1.5, lat: -4 }, { at: 9.5, lat: 2.5, route: 'underbed' }, { at: A.wiggle + 3, lat: 3 }],
+  crates: [{ at: 7, lat: -3.3 }, { at: 7.9, lat: -2.2 }, { at: 8.81, lat: -4.9 }, { at: 16.37, lat: -0.7 }, { at: 17.12, lat: 0.7 }, { at: 27.34, lat: 1.7 }, { at: 28.07, lat: 3.9 }, { at: 28.79, lat: 1.7 }, { at: 61.66, lat: 2.9 }, { at: 62.67, lat: 5.2 }, { at: 63.68, lat: 2.4 }, { at: 72.97, lat: -0.3 }, { at: 73.77, lat: 0.2 }, { at: 83.78, lat: -0.2 }, { at: 84.81, lat: 2 }, { at: 85.67, lat: -0.2 }, { at: 8.17, lat: -2, route: 'underbed' }, { at: 9, lat: -2, route: 'underbed' }, { at: 10.11, lat: -2.1, route: 'underbed' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 133.5, gold: 144.5 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // Hidden shortcut (DESIGN.md "Branches (shortcuts)"): UNDER THE BED — see UNDER above; scenery/bedroom.js
   // `underBed` draws the quilt gaps, the dark space, the bed legs, the lost toys and socks, the torch.
   branches: [{

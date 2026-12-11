@@ -14,6 +14,27 @@
 .hx-time{margin-top:.15em;font-size:.72em;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.02em}
 .hx-best{font-size:.5em;color:#dff4ff;margin-top:.1em;font-variant-numeric:tabular-nums}
 .hx-best:empty{display:none}
+/* Time Crates (crates.js): the frozen clock, the crate counter, the frosty edge and the big +1 freeze pop */
+.hx-time{display:inline-block;border-radius:.45em;transition:background .15s,box-shadow .15s}
+.hx-time.frozen{color:#fff;background:linear-gradient(180deg,#5cc8ff,#2f8fe0);padding:0 .3em;margin-left:-.3em;box-shadow:0 0 0 .1em #e8f8ff,0 0 .8em #7fd0ff;text-shadow:0 .08em 0 #0b2a5a;animation:hxBump .4s cubic-bezier(.2,2,.4,1)}
+.hx-crates{display:flex;width:max-content;align-items:center;gap:.2em;margin-top:.25em;padding:.1em .4em .1em .15em;font-size:.85em;font-weight:900;background:rgba(11,16,32,.45);border-radius:.6em;font-variant-numeric:tabular-nums}
+.hx-crates[hidden]{display:none}
+.hx-crates svg{width:1.5em;height:1.5em;display:block}
+.hx-crates i{font-style:normal;color:#dfe8ff;font-size:.8em}
+.hx-crates.bump svg{animation:hxBump .5s cubic-bezier(.2,2,.4,1)}
+.hx-crates.all{background:linear-gradient(90deg,rgba(47,168,255,.6),rgba(255,210,63,.6));box-shadow:0 0 0 .1em #fff,0 0 .8em #9fe0ff}
+.hx-frost{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse at center,rgba(160,220,255,0) 58%,rgba(160,220,255,.28) 80%,rgba(220,245,255,.55) 100%);box-shadow:inset 0 0 7vmin rgba(120,200,255,.7)}
+.hx-frost.on{opacity:1}
+.hx-freeze{position:absolute;left:50%;top:24%;transform:translateX(-50%);display:flex;align-items:center;gap:.25em;opacity:0;pointer-events:none;font-weight:900;font-size:2.4em;color:#e8f8ff;-webkit-text-stroke:.04em #0b3a7a;paint-order:stroke fill;text-shadow:0 0 .4em #2fa8ff,0 .08em 0 #0b2a5a}
+.hx-freeze svg{width:1.25em;height:1.25em;filter:drop-shadow(0 0 .25em #7fd0ff)}
+.hx-freeze small{font-size:.42em;color:#ffd23f;align-self:flex-end;margin-bottom:.35em;-webkit-text-stroke:.03em #5a3a00}
+.hx-freeze.on{animation:hxPop 1.15s ease-out forwards}
+.hx-freeze.all{font-size:2.9em}
+.hx-freeze.all.on{animation-duration:2.4s}
+.hx-freeze.all small{font-size:.5em}
+/* the pop never sits on a lap banner ("FINAL LAP!") or an event pill ("ALL THREE!"): it drops a row while one is up */
+.hx-banner.on~.hx-freeze{top:calc(21% + clamp(34px,10vmin,96px))}
+.hx-event.on~.hx-freeze{top:calc(21% + clamp(64px,19vmin,180px))}
 .hx-laps{list-style:none;margin-top:.15em;font-size:.5em;color:#cfdaff;font-variant-numeric:tabular-nums;line-height:1.25}
 .hx-laps small{color:#9fb4ff;font-size:.85em}
 .hx-laps li.best{color:#6ff08f}
@@ -627,3 +648,50 @@ body.touch #netbar.race.ok{display:none}
   .slot{width:2.1em;height:2.1em}.wp{width:clamp(80px,15vmin,150px)}.wnext .tcard{--cw:clamp(120px,22vmin,220px)}
 }
 @media (max-aspect-ratio:1/1){ .lobbies{grid-template-columns:1fr;width:min(92vw,520px)} .lobby{flex-direction:row;flex-wrap:wrap;justify-content:center} }
+
+/* ============================================================== Time Trial extras (menu.js: CRATES / KING DAD chips, medals, crowns) */
+.ttchips{margin-left:auto;display:flex;gap:1.6vmin;align-self:center}
+.ttchip{pointer-events:auto;cursor:pointer;position:relative;width:clamp(48px,10vmin,96px);height:clamp(48px,10vmin,96px);padding:.6vmin;border-radius:1.2em;
+  background:#1a2350;border:.16em solid #3d4d8f;border-bottom-width:.32em;display:grid;place-items:center;filter:grayscale(.85) brightness(.7);transition:transform .12s,filter .15s}
+.ttchip>svg,.ttchip>img{width:100%;height:100%;display:block;border-radius:.8em}
+.ttchip .cl,.ttchip .cw{position:absolute;right:-12%;top:-14%;width:48%;height:48%;display:block}
+.ttchip .cl svg,.ttchip .cw svg{width:100%;height:100%;display:block}
+.ttchip.dad .cw{right:auto;left:26%;top:-30%;width:48%}
+.ttchip u{position:absolute;left:50%;bottom:-.55em;transform:translateX(-50%);width:.9em;height:.9em;border-radius:50%;background:#556;border:.14em solid #0b1020}
+.ttchip.on{filter:none;border-color:#7ed957;background:#1f3a2a}
+.ttchip.on u{background:#7ed957;box-shadow:0 0 .6em #7ed957}
+.ttchip.na{filter:grayscale(.6) brightness(.8);opacity:.6}
+.ttchip.na u{background:#9fb4ff}
+.ttchip.focus{transform:scale(1.12);border-color:#ffd23f;box-shadow:0 0 0 .12em #ffd23f,0 0 1.2em rgba(255,210,63,.55)}
+.tcard .tmeds{position:absolute;right:.3em;top:calc(var(--cw) * 9 / 16 - 2.25em);display:flex;gap:.15em;font-size:clamp(13px,2.8vmin,26px)}
+.tcard .tmeds svg{width:2em;height:2em;display:block;filter:drop-shadow(0 .08em .1em rgba(0,0,0,.6))}
+/* results: the Time Crates medal */
+.relbox{display:flex;align-items:center;justify-content:center;gap:4vmin;margin:1vmin 0 2vmin}
+.relmed{position:relative;width:clamp(90px,24vmin,220px);animation:relDrop .8s cubic-bezier(.2,1.6,.4,1)}
+.relmed svg{width:100%;height:auto;display:block;filter:drop-shadow(0 0 1.2em rgba(255,255,255,.45))}
+.rmedal.plat .relmed svg{filter:drop-shadow(0 0 1.6em #9fd8ff)}
+.rmedal.gold .relmed svg{filter:drop-shadow(0 0 1.4em #ffd23f)}
+.relmed em,.dadrow em{position:absolute;right:-.4em;top:.2em;font-style:normal;font-weight:900;color:#fff;background:#ff4f8a;padding:.1em .45em;border-radius:.6em;transform:rotate(12deg);animation:pulse 1s ease-in-out infinite}
+.relinfo .big{font-size:clamp(28px,8vmin,72px);font-weight:900;font-variant-numeric:tabular-nums}
+.relrow{display:flex;gap:3vmin;margin:.6vmin 0 1.4vmin;font-size:clamp(14px,3.4vmin,30px);font-weight:900}
+.relrow span{display:flex;align-items:center;gap:.25em}
+.relrow svg{width:1.6em;height:1.6em}
+.relrow .fz b{color:#9fe0ff}
+.relrow .all b{color:#ffd23f}
+.relladder{display:flex;gap:2.4vmin}
+.relladder span{display:flex;flex-direction:column;align-items:center;opacity:.45;filter:grayscale(.7)}
+.relladder span.got{opacity:1;filter:none}
+.relladder svg{width:clamp(28px,7vmin,60px);height:auto}
+.relladder small{font-size:clamp(11px,2.2vmin,18px);font-variant-numeric:tabular-nums;color:#dfe8ff;display:flex;align-items:center;height:1.4em}
+.relladder small svg{width:1.3em;height:1.3em}
+@keyframes relDrop{0%{transform:translateY(-40%) scale(.3) rotate(-25deg);opacity:0}60%{opacity:1}100%{transform:none}}
+/* results: King Dad */
+.dadrow{position:relative;display:flex;align-items:center;justify-content:center;gap:1.4vmin;margin:.4vmin auto 1.2vmin;padding:.4vmin 2vmin;width:max-content;border-radius:1em;background:rgba(11,16,32,.45);font-size:clamp(14px,3.4vmin,30px);font-weight:900;font-variant-numeric:tabular-nums}
+.dadrow img{width:2.2em;height:2.2em;border-radius:50%;opacity:.8}
+.dadrow i{width:1.8em;height:1.8em;display:block}
+.dadrow i svg{width:100%;height:100%}
+.dadrow.beat{background:linear-gradient(90deg,rgba(255,210,63,.35),rgba(255,79,138,.35));box-shadow:0 0 0 .12em #ffd23f,0 0 1.2em rgba(255,210,63,.6)}
+.dadrow.beat i{animation:relDrop .8s cubic-bezier(.2,1.6,.4,1)}
+.dadrow:not(.beat) b{color:#ffd23f}
+.dadrow em{position:static;margin-left:.2em;font-size:.8em;transform:rotate(8deg)}
+.rdad .rhead h2{font-size:clamp(22px,5.6vmin,56px)}

@@ -105,6 +105,8 @@ export default {
   // O-T-R letters (DESIGN.md "Track data format" → letters): C in the wet cave behind the waterfall (the outside of its
   // U-turn), T in the Sootie Temple's right lane, R on the inside of the Coconut Hairpin.
   letters: [{ at: 12, lat: 2, route: 'falls' }, { at: 17.7, lat: -3.5 }, { at: 27.0, lat: -5.5 }],
+  crates: [{ at: 12.93, lat: -2.7 }, { at: 13.35, lat: -0.5 }, { at: 13.85, lat: -2.7 }, { at: 16.23, lat: 0.4 }, { at: 16.61, lat: 1.1 }, { at: 21.84, lat: -1.1 }, { at: 22.24, lat: 1.1 }, { at: 22.54, lat: -1.1 }, { at: 26.15, lat: -0.2 }, { at: 26.65, lat: 1.1 }, { at: 30.21, lat: -2.3 }, { at: 30.59, lat: 0.6 }, { at: 30.96, lat: -1.2 }, { at: 36.79, lat: -1.2 }, { at: 37.26, lat: 1.2 }, { at: 10.25, lat: -3, route: 'falls' }, { at: 11.23, lat: -3.3, route: 'falls' }, { at: 12.87, lat: -3.3, route: 'falls' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 129, gold: 146 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // Hidden shortcut (DESIGN.md "Branches (shortcuts)"): BEHIND THE WATERFALL. On the start straight, just before the
   // Waterfall Hairpin, a gap in the right-hand fence and a star trail lead onto a stone causeway across the falls' pool,
   // straight through the falling water into a wet, glow-lit cave that U-turns inside the Waterfall Rock (scenery/jungle.js

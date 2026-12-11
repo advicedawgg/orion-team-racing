@@ -20,6 +20,12 @@
 // all three → save.js markLetters (the gold O-T-R badge on that track's card) and a results-screen O-T-R badge +
 // fanfare; the last track's → the kart paints unlock (unlock screen), picked with the swatches on the racer screen.
 //
+// TIME TRIAL EXTRAS (DESIGN.md "Modes and UI" → Time Trial extras): two chips on the Time Trial tracks screen (no main-menu
+// change). CRATES (crates.js) → a relic race: Time Crates on the track freeze the clock, the result is a BRONZE / GOLD /
+// PLATINUM medal (save.js recordRelic, shown on the track cards). KING DAD → his gold ghost (assets/ghosts/<id>.json,
+// fetched by launch()) races you in a plain Time Trial; beat him → "YOU BEAT KING DAD!" + a crown on the card
+// (save.js markDad). Settings ttCrates / ttDad remember the chips (King Dad defaults ON; he sits out a crate race).
+// URL (never saved): &crates=1|0, &dad=1|0, &medals=plat|gold|bronze|<id:medal,…>, &crowns=all|<ids>.
 // 2 PLAYERS (multiplayer agent): main menu → `join` (P2 presses A/Start on another pad or a key on
 // the keyboard's right half; per-player AUTO-GO + KID HELPER) → QUICK RACE or ORION CUP → racer
 // select for P1, then P2 (P1's racer is taken) → tracks / cup → a split-screen race (main.js). Results,
@@ -34,6 +40,7 @@ import * as S from './save.js';
 import { portraitURL, racerName, racerColor, clock, ordSuffix, racersReady, PN_COL } from './hud.js';
 import { TRACKS } from './tracks/index.js';
 import { ctrSVG } from './letters.js';
+import { crateSVG, clockSVG, medalSVG, crownSVG, medalFor, MEDAL_RANK } from './crates.js';
 
 let HDM = null;
 const hdp = import('./hdracers.js').then(m => { HDM = m; }).catch(() => { /* optional */ });
@@ -82,7 +89,9 @@ const M = {
   focusMem: {}, pauseFrom: null, settingsFrom: 'menu', pendingUnlock: false,
   players: 1, racer2: null, devs: ['kb', null], mp: { auto: [true, false], helper: [true, false] },
   stagePaint: null, ctr: null,     // O-T-R: the turntable's kart paint (racer screen / unlock), this race's letters result
+  dad: null, relic: null, dadRes: null,   // TT extras: King Dad's ghost in the scene, this race's Time Crates result, the King Dad result
 };
+const dadCache = new Map();         // trackId → King Dad's decoded ghost (or null: missing)
 const two = () => M.players === 2 && M.mode !== 'tt';
 
 /* ================================================================== stage (3D preview renderer) */
@@ -410,6 +419,8 @@ function applyRaceSettings() {
   G.solo = M.mode === 'tt';
   G.sitOut = M.mode === 'cup' ? M.cup?.sitOut : undefined;   // the cup keeps the same 8 racers all cup
   G.noItems = M.mode === 'tt';
+  // Time Trial extras: the CRATES chip (main.js also reads ?crates=) — King Dad sits out a crate race
+  G.crates = M.mode === 'tt' && (api.Q.has('crates') ? api.Q.get('crates') === '1' : !!s.ttCrates);
   // O-T-R letters: 1P Quick Race + Time Trial only (never the cup or 2P — main.js also keeps them out of online races)
   G.letters = (M.mode === 'quick' || M.mode === 'tt') && !two();
   G.paint = api.Q.has('paint') ? api.Q.get('paint') : !two() && S.paintUnlocked() ? (s.paint || 'std') : 'std';
@@ -436,6 +447,7 @@ async function launch(trackId) {
     if (api.G.race) api.endRace();
     if (!api.G.track || api.G.track.id !== trackId) { await api.loadTrack(trackId); }
     api.G.trackId = trackId;
+    if (wantDad()) await loadDad(trackId);       // King Dad's ghost (small JSON) before the warm-up
     await api.startRace();
   } catch (e) {
     console.error('[menu] could not start the race', e);
@@ -602,22 +614,76 @@ function showSelect(pn = 0) {
   }
 }
 
+/* ---------------------------------------------------------------- Time Trial extras: chips, card badges, King Dad's ghost */
+/** race King Dad this time? (URL ?dad= wins; else the TT chip — never in a crate race) */
+function wantDad(race = null) {
+  if (race?.crates) return false;
+  if (api.Q.has('dad')) return api.Q.get('dad') === '1';
+  if (M.skip) return false;                                  // ?skip races: only the URL decides (tests stay deterministic)
+  return M.mode === 'tt' && S.settings().ttDad !== false && !api.G.crates;
+}
+/** the two chips on the Time Trial tracks screen: CRATES (crate + clock) and KING DAD (his face + crown); a lit dot = on */
+function ttChipsHtml() {
+  return `<div class="ttchips">
+    <button class="ttchip" data-nav data-act="ttc" data-key="ttc" aria-label="Time crates">${crateSVG()}<i class="cl">${clockSVG()}</i><u></u></button>
+    <button class="ttchip dad" data-nav data-act="ttd" data-key="ttd" aria-label="Race King Dad"><img src="${portraitURL('kingdad', 96)}" alt=""><i class="cw">${crownSVG()}</i><u></u></button>
+  </div>`;
+}
+function ttChipsPaint(el) {
+  const st = S.settings(), c = !!st.ttCrates, d = st.ttDad !== false;
+  el.querySelector('[data-key="ttc"]')?.classList.toggle('on', c);
+  const dc = el.querySelector('[data-key="ttd"]');
+  dc?.classList.toggle('on', d); dc?.classList.toggle('na', d && c);        // on, but sitting out the crate race
+  el.classList.toggle('crates', c);
+}
+/** a Time Trial card's badges: the best Time Crates medal + King Dad's crown */
+function ttBadges(id) {
+  const r = S.relicBest(id), dad = S.dadBeaten(id);
+  if (!r.medal && !dad) return '';
+  return `<div class="tmeds">${r.medal ? medalSVG(r.medal) : ''}${dad ? crownSVG() : ''}</div>`;
+}
+/** fetch + decode King Dad's ghost for a track (assets/ghosts/<id>.json, save.js's ghost format); cached, null if missing */
+async function loadDad(id) {
+  if (dadCache.has(id)) return dadCache.get(id);
+  let g = null;
+  try {
+    const r = await fetch(`assets/ghosts/${id}.json`);
+    if (r.ok) {
+      const j = await r.json();
+      if (j && j.v === 1 && Array.isArray(j.d)) {
+        const samples = [];
+        for (let i = 0; i + 3 < j.d.length; i += 4) samples.push([j.d[i] / 10, j.d[i + 1] / 10, j.d[i + 2] / 10, j.d[i + 3] / 1000]);
+        g = { racer: j.racer || 'kingdad', time: j.time, hz: j.hz || 10, samples };
+      }
+    }
+  } catch (e) { console.warn('[menu] King Dad ghost', id, e); }
+  dadCache.set(id, g);
+  return g;
+}
+
 function showTracks() {
   const vis = TRACKS.filter(t => !isSecret(t) || true);
   let focus = `[data-key="t-${M.track}"]`;
   if (!vis.find(t => t.id === M.track && (!isSecret(t) || S.isUnlocked(t.id)))) focus = null;
   mount('tracks', `
-    <div class="shead"><h2>PICK A TRACK!</h2><small>${M.mode === 'tt' ? 'TIME TRIAL · race the clock' : two() ? '2 PLAYERS' : 'QUICK RACE'} · <img src="${portraitURL(M.racer, 64)}" class="mini" alt=""> ${esc(racerName(M.racer))}${two() ? ` <b class="pbadge pb1 sm">P1</b> · <img src="${portraitURL(M.racer2, 64)}" class="mini" alt=""> ${esc(racerName(M.racer2))} <b class="pbadge pb2 sm">P2</b>` : ''}</small></div>
+    <div class="shead"><h2>PICK A TRACK!</h2><small>${M.mode === 'tt' ? 'TIME TRIAL · race the clock' : two() ? '2 PLAYERS' : 'QUICK RACE'} · <img src="${portraitURL(M.racer, 64)}" class="mini" alt=""> ${esc(racerName(M.racer))}${two() ? ` <b class="pbadge pb1 sm">P1</b> · <img src="${portraitURL(M.racer2, 64)}" class="mini" alt=""> ${esc(racerName(M.racer2))} <b class="pbadge pb2 sm">P2</b>` : ''}</small>${M.mode === 'tt' ? ttChipsHtml() : ''}</div>
     <div class="tgrid n${vis.length}">${vis.map(t => {
       const locked = isSecret(t) && !S.isUnlocked(t.id);
       const gh = M.mode === 'tt' && !locked && S.loadGhost(t.id);
-      return trackCard(t, { locked, extraHtml: gh ? `<div class="gh">${ICON.ghost}<span>${clock(gh.time)}</span></div>` : '' });
+      return trackCard(t, { locked, extraHtml: (gh ? `<div class="gh">${ICON.ghost}<span>${clock(gh.time)}</span></div>` : '') + (M.mode === 'tt' && !locked ? ttBadges(t.id) : '') });
     }).join('')}
     </div>
     <button class="backbtn" data-nav data-act="back" data-key="back">◀ BACK</button>`, {
-    cls: 'bg-dark', music: 'title', focus,
+    cls: 'bg-dark' + (M.mode === 'tt' ? ' tt' : ''), music: 'title', focus,
+    onShow(el) {
+      if (M.mode !== 'tt') return;
+      ttChipsPaint(el);
+      racersReady.then(() => { const im = el.querySelector('.ttchip.dad img'); if (im) im.src = portraitURL('kingdad', 96); });   // the HD portrait, once it's in
+    },
     acts: {
       track(t) { launch(t.dataset.id); },
+      ttc() { S.setSetting('ttCrates', !S.settings().ttCrates); ttChipsPaint(cur.el); },
+      ttd() { S.setSetting('ttDad', S.settings().ttDad === false); ttChipsPaint(cur.el); if (S.settings().ttDad !== false) setTimeout(() => vo('vo_kingdad_haha'), 120); },
       back() { goBack(); },
     },
     back() { showSelect(two() ? 1 : 0); },
@@ -863,6 +929,23 @@ function resultRows() {
   return race.order.map((k, i) => ({ place: i + 1, racerId: k.racerId, name: racerName(k.racerId), time: k.finishTime, finished: k.finished, estimated: !!k.estimated, isPlayer: k.isPlayer, pn: mp && k.isPlayer ? k.pn : -1, lapTimes: k.lapTimes,
     net: !!api.G.net && !!k.netHuman && !k.isPlayer }));   // online: another human
 }
+const MEDAL_NAME = { plat: 'PLATINUM!', gold: 'GOLD!', bronze: 'BRONZE!' };
+/** Time Crates results: the big medal (+ NEW!), the relic time, crates smashed + seconds frozen, the medal ladder */
+function relicBox(rl) {
+  const tg = rl.targets || {}, mine = MEDAL_RANK[rl.medal] || 1;
+  const step = m => `<span class="${MEDAL_RANK[m] <= mine ? 'got' : ''}">${medalSVG(m)}<small>${m === 'bronze' ? ICON.flag : clock(tg[m])}</small></span>`;
+  return `<div class="relbox">
+    <div class="relmed">${medalSVG(rl.medal, 'big')}${rl.newMedal ? '<em>NEW!</em>' : ''}</div>
+    <div class="relinfo">
+      <div class="big">${clock(rl.time)}</div>
+      <div class="relrow"><span class="${rl.all ? 'all' : ''}">${crateSVG()}<b>${rl.n}/${rl.total}</b></span><span class="fz">${clockSVG()}<b>-${Math.round(rl.credit)}</b></span></div>
+      <div class="relladder">${step('bronze')}${step('gold')}${step('plat')}</div>
+    </div></div>`;
+}
+/** plain Time Trial with King Dad's ghost: his face, the crown (lit when beaten) and his time */
+function dadRow(dr) {
+  return `<div class="dadrow${dr.beat ? ' beat' : ''}"><img src="${portraitURL('kingdad', 128)}" alt=""><i>${crownSVG('', dr.beat)}</i><b>${clock(dr.time)}</b>${dr.fresh ? '<em>NEW!</em>' : ''}</div>`;
+}
 function showResults() {
   const race = api.G.race; if (!race) return;
   M.resultsShown = true; clearTimeout(M.finishTimer);
@@ -886,6 +969,9 @@ function showResults() {
   else if (place === 2) { title = '2nd PLACE!'; sub = 'So close — brilliant racing!'; }
   else if (place === 3) { title = '3rd PLACE!'; sub = 'On the podium! Awesome!'; }
   else { title = 'GREAT RACE!'; sub = `You came ${place}${ordSuffix(place)} — ${pick(cheers)}`; }
+  const rl = tt ? M.relic : null, dr = tt && !rl ? M.dadRes : null;      // Time Trial extras (the headline: the medal / beating King Dad)
+  if (rl) { title = MEDAL_NAME[rl.medal]; sub = rl.newMedal ? 'A shiny new medal!' : pick(cheers); cls = 'p1 rmedal ' + rl.medal; }
+  else if (dr?.beat) { title = 'YOU BEAT KING DAD!'; sub = 'The King bows to the champion!'; cls = 'p1 rdad'; }
   const b = S.best(M.track);
   const online = !!api.G.net && ON;
   if (online && ON.spectating()) { title = 'RACE OVER!'; sub = 'What a race! You\'re in the next one!'; cls = 'p2'; }
@@ -902,7 +988,7 @@ function showResults() {
       : `<div class="rhead"><img class="rport" src="${portraitURL(P.racerId, 128)}" alt=""><div><h2>${title}</h2><p>${esc(sub)}</p></div>
         ${tt ? '' : `<div class="rbadge"><b>${place}</b><sup>${ordSuffix(place)}</sup></div>`}</div>`}
       ${ctr ? `<div class="rctr">${ctrSVG('big')}${ctr.fresh ? '<em>NEW!</em>' : ''}</div>` : ''}
-      ${tt ? `<div class="ttbox"><div class="big">${clock(P.finishTime)}</div>
+      ${rl ? relicBox(rl) : tt ? `${dr ? dadRow(dr) : ''}<div class="ttbox"><div class="big">${clock(P.finishTime)}</div>
           <ol class="ttlaps">${(P.lapTimes || []).map((t, i) => `<li${t === Math.min(...P.lapTimes) ? ' class="best"' : ''}><small>LAP ${i + 1}</small>${clock(t)}</li>`).join('')}</ol>
           <div class="ttbest"><span>BEST LAP <b>${clock(b.lap)}</b>${rec.newLap ? ' <em>NEW!</em>' : ''}</span><span>BEST RACE <b>${clock(b.race)}</b>${rec.newRace ? ' <em>NEW!</em>' : ''}</span></div></div>`
       : `<ol class="rlist" id="resList"></ol>`}
@@ -933,7 +1019,15 @@ function showResults() {
   const topPlace = mp ? Math.min(...H.map(hPlace)) : place;
   if (!tt && topPlace === 1) { confetti.burst(140); confetti.rain(3); }
   if (ctr) { confetti.burst(160); confetti.rain(3); setTimeout(() => { if (cur?.name === 'results') sfx('ctr_fanfare'); }, 650); }
-  if (tt && rec.newRace) { confetti.burst(120); vo('vo_new_record'); }
+  if (rl) {   // every medal celebrates; the better the medal, the bigger the party
+    confetti.burst(rl.medal === 'plat' ? 220 : rl.medal === 'gold' ? 160 : 110); confetti.rain(rl.medal === 'bronze' ? 2 : 4);
+    sfx(rl.medal === 'bronze' ? 'win' : 'ctr_fanfare');
+    setTimeout(() => vo(rl.medal === 'bronze' ? 'vo_great_race' : rl.newMedal || rl.newTime ? 'vo_new_record' : 'vo_you_win'), 700);
+  } else if (dr?.beat) {
+    confetti.burst(200); confetti.rain(4); sfx('ctr_fanfare');
+    setTimeout(() => vo('vo_kingdad_beat'), 600);                  // King Dad himself (gen-vo.mjs, his voice)
+  } else if (tt && rec.newRace) { confetti.burst(120); vo('vo_new_record'); }
+  else if (dr) setTimeout(() => vo('vo_so_close'), 500);
   else if (!tt) {
     const winner = race.order[0];
     setTimeout(() => { if (topPlace === 1) return; vo(topPlace <= 3 ? 'vo_so_close' : 'vo_great_race'); }, 400);
@@ -1069,7 +1163,7 @@ function onState(s, prev) {
   const G = api.G;
   if (s === 'countdown') {
     unmount(); confetti.stop();
-    M.resultsShown = false; M.record = null; resSig = ''; M.ctr = null;
+    M.resultsShown = false; M.record = null; resSig = ''; M.ctr = null; M.relic = null; M.dadRes = null;
     clearTimeout(M.finishTimer);
     if (G.race && G.noItems) G.race.noItems = true;   // Time Trial: items.js may skip boxes (DESIGN.md)
     setupGhost();
@@ -1083,7 +1177,18 @@ function onState(s, prev) {
       if ((M.mode === 'tt' || G.race.karts.length === 1) && M.rec && M.record.newRace) {
         M.rec.time = P.finishTime; S.saveGhost(tid, M.rec);
       }
-      if (M.mode === 'tt' || G.race.karts.length === 1) api.hud.banner(M.record.newRace ? 'NEW RECORD!' : 'FINISH!', 2500);
+      // Time Trial extras: the Time Crates medal (relic time = the frozen clock) and the race against King Dad's ghost
+      const Cr = G.race.crates;
+      if (Cr && Cr.kart === P) {
+        const time = Cr.time(), medal = medalFor(G.track.def, time);
+        const rr = Cr.fake ? { newMedal: false, newTime: false, prev: S.relicBest(tid) } : S.recordRelic(tid, time, medal);
+        M.relic = { time, medal, n: Cr.n, total: Cr.total, all: Cr.all, credit: Cr.credit, raw: P.finishTime, targets: G.track.def.relic || null, ...rr };
+      }
+      if (M.dad && G.race.karts.length === 1 && isFinite(M.dad.data.time)) {
+        const beat = P.finishTime < M.dad.data.time;
+        M.dadRes = { beat, time: M.dad.data.time, fresh: beat && S.markDad(tid, P.finishTime) };
+      }
+      if (M.mode === 'tt' || G.race.karts.length === 1) api.hud.banner(M.relic ? MEDAL_NAME[M.relic.medal] : M.dadRes?.beat ? 'YOU BEAT KING DAD!' : M.record.newRace ? 'NEW RECORD!' : 'FINISH!', 2500);
       // O-T-R: all three letters this race → the track's badge (save.js); every track → the kart paints unlock
       const L = G.race.letters;
       if (L?.all && L.kart === P) {
@@ -1103,12 +1208,40 @@ function onState(s, prev) {
 
 /* ---------------------------------------------------------------- Time Trial ghost */
 function removeGhost() {
-  if (M.ghost) {
-    api.scene.remove(M.ghost.root);
-    M.ghost.root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (o.userData.ghost) m.dispose(); }); });
-    api.R.disposeTree?.(M.ghost.root);   // geometry (not the HD template's) + the HD skeleton's bone texture
-    M.ghost = null;
+  for (const k of ['ghost', 'dad']) {
+    const g = M[k]; if (!g) continue;
+    api.scene.remove(g.root);
+    g.root.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (o.userData.ghost) m.dispose(); }); });
+    api.R.disposeTree?.(g.root);   // geometry (not the HD template's) + the HD skeleton's bone texture
+    M[k] = null;
   }
+}
+/** a ghost kart: racer `id`, materials cloned transparent and tinted (own ghost: pale blue; King Dad: gold) */
+function ghostKart(id, { tint, mix = 0.5, opacity, paint = null, glow = null }) {
+  const b = api.R.buildRacer(id, { hd: api.G.hd !== false, paint });
+  const ghostify = () => b.root.traverse(o => {
+    if (!o.isMesh || o.userData.ghost) return;
+    o.userData.ghost = true;
+    o.castShadow = false;
+    const clone = m => { const c = m.clone(); c.transparent = true; c.opacity = opacity; c.depthWrite = false; if (c.color) c.color.lerp(new THREE.Color(tint), mix); if (glow && c.emissive) { c.emissive.set(glow); c.emissiveIntensity = 0.7; } return c; };
+    o.material = Array.isArray(o.material) ? o.material.map(clone) : clone(o.material);
+    o.renderOrder = 2;
+  });
+  ghostify(); b.rig.hdReady?.then(ghostify);   // the HD driver arrives a moment later: see-through too
+  b.root.visible = false;
+  api.scene.add(b.root);
+  return b.root;
+}
+/** move a ghost to race time t (10 Hz samples, lerped); returns its position, or null once it has finished */
+function placeGhost(gh, t) {
+  const sm = gh.data.samples, f = t * gh.data.hz, i = Math.floor(f), a = f - i;
+  if (i >= sm.length - 1) { gh.root.visible = false; return null; }
+  const p = sm[i], q = sm[i + 1];
+  let dy = q[3] - p[3]; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  gh.root.position.set(p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a, p[2] + (q[2] - p[2]) * a);
+  gh.root.rotation.set(0, p[3] + dy * a, 0);
+  gh.root.visible = true;
+  return gh.root.position;
 }
 function setupGhost() {
   removeGhost(); M.rec = null;
@@ -1119,38 +1252,21 @@ function setupGhost() {
   const data = S.loadGhost(tid);
   race.bestTime = S.best(tid).race || null;
   if (data && data.samples.length > 2) {
-    try {
-      const b = api.R.buildRacer(data.racer || 'orion', { hd: api.G.hd !== false });
-      const ghostify = () => b.root.traverse(o => {
-        if (!o.isMesh || o.userData.ghost) return;
-        o.userData.ghost = true;
-        o.castShadow = false;
-        const clone = m => { const c = m.clone(); c.transparent = true; c.opacity = 0.38; c.depthWrite = false; if (c.color) c.color.lerp(new THREE.Color(0xbfe8ff), 0.5); return c; };
-        o.material = Array.isArray(o.material) ? o.material.map(clone) : clone(o.material);
-        o.renderOrder = 2;
-      });
-      ghostify(); b.rig.hdReady?.then(ghostify);   // the HD driver arrives a moment later: see-through too
-      b.root.visible = false;
-      api.scene.add(b.root);
-      M.ghost = { root: b.root, data };
-    } catch (e) { console.warn('[menu] ghost build failed', e); }
+    try { M.ghost = { root: ghostKart(data.racer || 'orion', { tint: 0xbfe8ff, opacity: 0.38 }), data }; } catch (e) { console.warn('[menu] ghost build failed', e); }
+  }
+  // King Dad's ghost (Time Trial extras): his shipped lap, in gold — launch() fetched it (never in a crate race)
+  const dd = wantDad(race) ? dadCache.get(tid) : null;
+  if (dd && dd.samples.length > 2) {
+    try { M.dad = { root: ghostKart(dd.racer || 'kingdad', { tint: 0xffd23f, mix: 0.75, opacity: 0.66, paint: 'gold', glow: 0xb07a00 }), data: dd }; race.dadTime = dd.time; } catch (e) { console.warn('[menu] King Dad ghost build failed', e); }
   }
   let n = 0;
-  const rec = M.rec, gh = M.ghost;
+  const rec = M.rec, gh = M.ghost, dg = M.dad;
   race.addSystem(r => {
     if (r.t < 0 || r !== api.G.race) return;
     const P = r.player;
     if (!P.finished && (n++ % 6) === 0) rec.samples.push([P.pos.x, P.pos.y, P.pos.z, P.yaw + P.drift * P.driftAngle]);
-    if (gh && gh === M.ghost) {
-      const sm = gh.data.samples, f = r.t * gh.data.hz, i = Math.floor(f), a = f - i;
-      if (i >= sm.length - 1) { gh.root.visible = false; r.ghostPos = null; return; }
-      const p = sm[i], q = sm[i + 1];
-      let dy = q[3] - p[3]; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      gh.root.position.set(p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a, p[2] + (q[2] - p[2]) * a);
-      gh.root.rotation.set(0, p[3] + dy * a, 0);
-      gh.root.visible = true;
-      r.ghostPos = gh.root.position;
-    }
+    if (gh && gh === M.ghost) r.ghostPos = placeGhost(gh, r.t);
+    if (dg && dg === M.dad) r.dadPos = placeGhost(dg, r.t);
   });
 }
 
@@ -1196,6 +1312,7 @@ async function debugScreen(name) {
       if (api.Q.get('players') === '2') { M.players = 2; M.racer2 = api.Q.get('racer2') || 'kingdad'; M.devs = [G.devs[0], G.devs[1]]; }
       applyRaceSettings();
       G.difficulty = M.diff;
+      if (wantDad()) await loadDad(G.trackId);     // &mode=tt (&dad=1): King Dad's ghost in the race
       await api.startRace();
       G.race.autoPlayer = true;
       if (name === 'pause') { api.advance(3.6 + 12); G.race.autoPlayer = false; openPause(); }
@@ -1230,6 +1347,8 @@ export async function initMenu(a, { skip = false } = {}) {
   try { api.audio.setVolumes({ master: s.master, music: s.music, sfx: s.sfx }); } catch { /* */ }
   if (!skip && !api.Q.has('q')) api.setQuality?.(s.quality || 'auto');
   M.track = api.G.track?.id || api.G.trackId || TRACKS[0].id;
+  M.skip = skip;
+  if (skip && api.Q.get('dad') === '1') await loadDad(api.G.trackId);   // ?skip=1&solo=1&dad=1: King Dad's ghost in a test race
   if (skip) {
     // ?skip=1 / ?t= / ?ai=1 (other agents' tests): the race is exactly what the URL says — core's
     // defaults, never the saved racer/difficulty/assists (the test browser profile has a save too).
@@ -1246,6 +1365,7 @@ export async function initMenu(a, { skip = false } = {}) {
   addEventListener('keydown', onKey);
   document.querySelector('[data-btn="pause"]')?.addEventListener('pointerdown', () => { if (inRace()) openPause(); });
   api.onState(onState);
+  api.G.onRaceEnd = removeGhost;   // main.js endRace: the ghost karts (yours, King Dad's) go with the race, whoever ends it
   requestAnimationFrame(loop);
   window.__OTR && (window.__OTR.menu = { M, get screen() { return M.screen; }, show: debugScreen, action, launch, save: S, stage, confetti, openOnline, get online() { return ON; } });
   if (!skip) {

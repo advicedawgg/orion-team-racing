@@ -6,7 +6,14 @@
 //   flow     — keyboard: title → menu → select → track → race (fast-forwarded) → results → next track → pause → quit
 //   cup      — keyboard: a whole Orion Cup, fast-forwarded → standings each race → podium → Star Road unlock
 //   hud      — mid-race HUD shots (items, rank list, turbo pop, wrong way, countdown, final lap)
-//   tt       — Time Trial twice: second run has a ghost
+//   tt       — Time Trial twice: second run has a ghost (both race King Dad's gold ghost — the KING DAD chip defaults on),
+//              then a third with the CRATES chip switched on by keyboard (↑ from the cards): Time Crates, no King Dad,
+//              a medal on the results screen and on the track card
+//   ttx      — Time Trial extras on the other inputs, starting from an OLD save (no relic / dad / ttCrates / ttDad keys):
+//              a fake gamepad reaches the CRATES chip (d-pad ↑), A toggles it and mashing A there never leaves the
+//              screen; a crate race on the unlocked secret track → a medal saved; then by tap: CRATES off, a plain race
+//              that beats King Dad → his `vo_kingdad_beat` line plays, the win is saved, the card shows the crown.
+//              The profile's save is put back afterwards.
 // The page is ALWAYS closed in `finally` (a leaked WebGL tab holds GPU VRAM).
 import { chromium } from 'playwright-core';
 import fs from 'node:fs/promises';
@@ -207,7 +214,8 @@ try {
       await expectScreen('tracks'); await sleep(300); await shot(`tt${run}-tracks`);
       await key('Enter');
       await expectState('countdown', 60000);
-      const info = await page.evaluate(() => ({ karts: window.__OTR.race.karts.length, ghost: !!window.__OTR.menu.M.ghost }));
+      const info = await page.evaluate(() => ({ karts: window.__OTR.race.karts.length, ghost: !!window.__OTR.menu.M.ghost, dad: !!window.__OTR.menu.M.dad, crates: !!window.__OTR.crates }));
+      if (!info.dad || info.crates) throw new Error('plain Time Trial: expected King Dad\'s ghost and no crates, got ' + JSON.stringify(info));
       log('run', run, JSON.stringify(info));
       if (run === 2) {   // no start boost this time, so the ghost (run 1, same AI line) is a few metres ahead
         await page.evaluate(() => { const o = window.__OTR; o.advance(3.7); o.race.autoPlayer = true; o.advance(9); o.race.autoPlayer = false; o.hold(true); });
@@ -222,6 +230,111 @@ try {
       await finishRace();
       await expectScreen('results', 20000); await sleep(600); await shot(`tt${run}-results`);
       log('best', await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('otrSave')).best)), 'ghost bytes', await page.evaluate(() => (localStorage.getItem('otrGhost:beach') || '').length));
+      log('King Dad', await page.evaluate(() => JSON.stringify({ res: window.__OTR.menu.M.dadRes, saved: JSON.parse(localStorage.getItem('otrSave')).dad })));
+    }
+    // run 3: the CRATES chip, by keyboard — ↑ from the top row of cards reaches the chips
+    await open('seed=2');
+    await key('Enter'); await expectScreen('menu');
+    await key('ArrowDown', 2); await key('Enter');
+    await expectScreen('select'); await key('Enter');
+    await expectScreen('tracks'); await sleep(300);
+    for (let i = 0; i < 4 && !(await page.evaluate(() => document.querySelector('.ttchip.focus')?.dataset.key === 'ttc')); i++) {
+      await key(await page.evaluate(() => document.querySelector('.ttchip.focus') ? 'ArrowLeft' : 'ArrowUp'));
+    }
+    await key('Enter'); await sleep(300);
+    const chips = await page.evaluate(() => [...document.querySelectorAll('.ttchip')].map(c => c.dataset.key + ':' + c.className).join(' '));
+    log('chips', chips); await shot('tt3-tracks-crates');
+    if (!await page.evaluate(() => document.querySelector('[data-key="ttc"]').classList.contains('on'))) throw new Error('CRATES chip did not switch on: ' + chips);
+    await key('ArrowDown'); await key('Enter');
+    await expectState('countdown', 60000);
+    const i3 = await page.evaluate(() => ({ track: window.__OTR.track.id, crates: window.__OTR.crates?.total ?? 0, dad: !!window.__OTR.menu.M.dad }));
+    log('run 3', JSON.stringify(i3));
+    if (!i3.crates || i3.dad) throw new Error('crate race: expected crates and no King Dad, got ' + JSON.stringify(i3));
+    await page.evaluate(() => { const o = window.__OTR; o.advance(3.7); o.race.autoPlayer = true; o.advance(14); o.race.autoPlayer = false; o.hold(true); });
+    await sleep(300); await shot('tt3-crates');
+    await page.evaluate(() => window.__OTR.hold(false));
+    await finishRace();
+    await expectScreen('results', 20000); await sleep(800); await shot('tt3-results');
+    const r3 = await page.evaluate(() => ({ relic: window.__OTR.menu.M.relic && { medal: window.__OTR.menu.M.relic.medal, time: window.__OTR.menu.M.relic.time, n: window.__OTR.menu.M.relic.n }, saved: JSON.parse(localStorage.getItem('otrSave')).relic }));
+    log('relic', JSON.stringify(r3));
+    if (!r3.relic?.medal || !r3.saved?.[i3.track]?.medal) throw new Error('no medal recorded');
+    await key('ArrowRight'); await key('Enter');                // MENU → back to the Time Trial menu
+    await page.evaluate(() => window.__OTR.menu.save.setSetting('ttCrates', false));   // leave the shared test profile's chip as a fresh save has it
+  } else if (scenario === 'ttx') {
+    await page.addInitScript(() => {
+      window.__pad = { buttons: new Array(17).fill(0), axes: [0, 0, 0, 0] };
+      navigator.getGamepads = () => [{ id: 'fake pad', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
+        buttons: window.__pad.buttons.map(v => ({ pressed: !!v, value: v, touched: !!v })), axes: window.__pad.axes }];
+    });
+    const btn = async i => { await page.evaluate(i => { window.__pad.buttons[i] = 1; }, i); await sleep(250); await page.evaluate(i => { window.__pad.buttons[i] = 0; }, i); await sleep(250); };
+    const A = 0, START = 9, UP = 12, DOWN = 13, LEFT = 14;
+    const OLD = { v: 1, unlocked: { star: true }, cupWins: { easy: 1, medium: 0, hard: 0 }, best: { beach: { lap: 41, race: 128, racer: 'orion' } }, shortcuts: { beach: ['cave'] }, letters: { beach: true },
+      settings: { master: 0.9, music: 0.7, sfx: 1, autoAccel: 'easy', kidAssist: true, hd: true, hdDefaultV: 1, difficulty: 'easy', quality: 'auto', paint: 'std' }, lastRacer: 'orion', lastTrack: 'beach' };   // a save from before the Time Trial extras
+    await page.goto(BASE + 'index.html?screen=title', { waitUntil: 'load' });
+    const keep = await page.evaluate(old => { const k = { s: localStorage.getItem('otrSave'), g: localStorage.getItem('otrGhost:star') }; localStorage.setItem('otrSave', JSON.stringify(old)); localStorage.removeItem('otrGhost:star'); return k; }, OLD);
+    try {
+      await open('seed=2');
+      await page.evaluate(() => { const a = window.__OTR.audio, o = a.play.bind(a); window.__played = []; a.play = (n, ...r) => { window.__played.push(n); return o(n, ...r); }; });
+      await expectScreen('title'); await sleep(800);
+      await btn(START); await expectScreen('menu');
+      const fkey = () => page.evaluate(() => document.querySelector('#ui .focus')?.dataset.key);
+      for (let i = 0; i < 4 && await fkey() !== 'tt'; i++) await btn(DOWN);      // ↓↓ = TIME TRIAL (checked, not assumed: a busy GPU box can drop a pad poll)
+      if (await fkey() !== 'tt') throw new Error('pad: could not focus TIME TRIAL, focus is ' + await fkey());
+      await btn(A); await expectScreen('select');
+      await btn(A); await expectScreen('tracks', 4000); await sleep(300);
+      const chips = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.ttchip')].map(c => [c.dataset.key, c.className.replace('ttchip', '').trim()])));
+      const c0 = await chips(); log('old save → chips', JSON.stringify(c0), 'star locked?', await page.evaluate(() => document.querySelector('.tcard[data-id="star"]').classList.contains('locked')));
+      if (/\bon\b/.test(c0.ttc) || !/\bon\b/.test(c0.ttd)) throw new Error('old save: expected CRATES off and KING DAD on, got ' + JSON.stringify(c0));
+      for (let i = 0; i < 5 && !(await page.evaluate(() => document.querySelector('.ttchip.focus')?.dataset.key === 'ttc')); i++) await btn(await page.evaluate(() => !!document.querySelector('.ttchip.focus')) ? LEFT : UP);
+      await btn(A); const c1 = await chips(); log('pad: ↑ + A →', JSON.stringify(c1));
+      if (!/\bon\b/.test(c1.ttc) || !/\bna\b/.test(c1.ttd)) throw new Error('pad: the CRATES chip did not switch on (King Dad should sit out): ' + JSON.stringify(c1));
+      await btn(A); await btn(A);                                // a kid mashing A on the chip: it toggles, nothing else happens
+      if (await screen() !== 'tracks' || await state() === 'countdown') throw new Error('mashing A on a chip left the tracks screen');
+      if (!/\bon\b/.test((await chips()).ttc)) throw new Error('CRATES chip should be on after 3 presses');
+      await shot('ttx-pad-chips');
+      // ↓ back to the cards, then the unlocked secret track by pad
+      await btn(DOWN);
+      const foc = () => page.evaluate(() => document.querySelector('#ui .focus')?.dataset.key);
+      const path = [await foc()];
+      if (!/^t-/.test(path[0])) throw new Error('↓ from the chips should land on a track card, got ' + path[0]);
+      await btn(DOWN); path.push(await foc());                    // the second row of cards
+      for (let i = 0; i < 4 && await foc() !== 't-star'; i++) { await btn(LEFT); path.push(await foc()); }
+      log('pad path', path.join(' → '));
+      if (await foc() !== 't-star') throw new Error('pad could not reach the secret track card: ' + path.join(' → '));
+      await btn(A); await expectState('countdown', 60000);
+      const r1 = await page.evaluate(() => ({ track: window.__OTR.track.id, crates: window.__OTR.crates?.total ?? 0, dad: !!window.__OTR.menu.M.dad }));
+      log('pad race', JSON.stringify(r1));
+      if (!r1.crates || r1.dad) throw new Error('pad crate race: expected crates and no King Dad, got ' + JSON.stringify(r1));
+      await finishRace(); await expectScreen('results', 20000); await sleep(1200); await shot('ttx-pad-results');
+      const m1 = await page.evaluate(() => ({ title: document.querySelector('.scr-results h2')?.textContent, saved: JSON.parse(localStorage.getItem('otrSave')).relic, played: window.__played.filter(n => /^vo_|win|fanfare/.test(n)) }));
+      log('medal', JSON.stringify(m1));
+      if (!m1.saved?.[r1.track]?.medal) throw new Error('no medal saved from the old save');
+      // by tap / click: MENU → TIME TRIAL → racer → CRATES off → Bubbly Beach against King Dad
+      const tap = async sel => { const el = await page.waitForSelector(sel, { timeout: 8000 }); await el.click(); await sleep(350); };
+      await tap('[data-act="menu"]'); await expectScreen('menu');
+      await tap('[data-act="tt"]'); await expectScreen('select');
+      await tap('.rtile[data-id="orion"]'); await expectScreen('tracks', 4000);
+      await tap('[data-key="ttc"]'); const c2 = await chips(); log('tap CRATES →', JSON.stringify(c2));
+      if (/\bon\b/.test(c2.ttc) || /\bna\b/.test(c2.ttd) || !/\bon\b/.test(c2.ttd)) throw new Error('tap: CRATES should be off and KING DAD racing: ' + JSON.stringify(c2));
+      await page.evaluate(() => { window.__played.length = 0; });
+      await tap('.tcard[data-id="beach"]'); await expectState('countdown', 60000);
+      const r2 = await page.evaluate(() => ({ crates: !!window.__OTR.crates, dad: !!window.__OTR.menu.M.dad, dadT: window.__OTR.race.dadTime }));
+      log('tap race', JSON.stringify(r2));
+      if (r2.crates || !r2.dad) throw new Error('tap race: expected King Dad and no crates, got ' + JSON.stringify(r2));
+      await finishRace(); await expectScreen('results', 20000); await sleep(1500); await shot('ttx-tap-results');
+      const m2 = await page.evaluate(() => ({ title: document.querySelector('.scr-results h2')?.textContent, res: window.__OTR.menu.M.dadRes, saved: JSON.parse(localStorage.getItem('otrSave')).dad, played: window.__played.filter(n => /^vo_|win|fanfare/.test(n)) }));
+      log('King Dad', JSON.stringify(m2));
+      if (!m2.res?.beat) throw new Error('the autopilot should beat King Dad on beach (his ghost is ' + r2.dadT + ' s)');
+      if (!m2.played.includes('vo_kingdad_beat')) throw new Error('vo_kingdad_beat did not play: ' + m2.played);
+      if (!m2.saved?.beach) throw new Error('the King Dad win was not saved');
+      await tap('[data-act="menu"]'); await expectScreen('menu');
+      await tap('[data-act="tt"]'); await expectScreen('select');
+      await tap('.rtile[data-id="orion"]'); await expectScreen('tracks', 4000); await sleep(300); await shot('ttx-tracks-after');
+      const cards = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.tcard')].map(c => [c.dataset.id, [...c.querySelectorAll('.tmeds svg')].map(x => x.getAttribute('class').split(' ').slice(0, 2).join('.')).join('+')]).filter(x => x[1])));
+      log('cards', JSON.stringify(cards));
+      if (!/cwsvg/.test(cards.beach || '') || !/mdsvg/.test(cards[r1.track] || '')) throw new Error('track cards: expected a crown on beach and a medal on ' + r1.track);
+    } finally {
+      await page.evaluate(k => { if (k.s == null) localStorage.removeItem('otrSave'); else localStorage.setItem('otrSave', k.s); if (k.g != null) localStorage.setItem('otrGhost:star', k.g); }, keep).catch(() => {});
     }
   }
 } catch (e) {

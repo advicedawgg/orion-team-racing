@@ -16,13 +16,15 @@ button is harmless and LEAVE sits beside it.
 node tools/serve.mjs 8960      # dev server (no-store) → http://192.168.15.78:8960/
 node src/physics.js            # every physics/tuning change  → must PASS
 node tools/check.js            # every track/AI/item/race change → must PASS
+node tools/check-crates.js     # (part of check.js, ~4 s alone) Time Crates, medal targets, King Dad's ghosts
 node server/selftest.js        # every protocol/lobby/netgame change → must PASS
 ```
 
 Browser tests run against GPU headless Chrome (CDP `http://192.168.15.100:9333`):
 `tools/realflow.mjs`, `input-test.mjs`, `twoplayer-test.mjs`, `leakcheck.mjs 2`,
 `online-test.mjs` (add `--lag 100 --jitter 30 --loss 0.05` for a bad network), `ctr-test.mjs` (the O-T-R letters
-end to end), and
+end to end), `ui-test.mjs tt` + `ui-test.mjs ttx` (Time Trial: crates, medals, King Dad's ghost; keyboard / pad / tap /
+an old save; shots with `shot-relic.mjs`), and
 `playtest.mjs <track> --perf`. Run realflow, input-test and twoplayer-test after any
 menu/input/online-hook change.
 A visual change isn't done until you've looked at the PNG (`shots/qa/<track>-sheet.jpg`).
@@ -57,6 +59,9 @@ A visual change isn't done until you've looked at the PNG (`shots/qa/<track>-she
 - The GPU box is vsync-locked, so rAF always reads 16.7 ms. Use `playtest.mjs --perf` (GPU timer
   + CPU inside `render()`), take the p50, and check `…:9333/json/list` for stray tabs first.
 - Headless Chrome can't render emoji. Use glyphs or SVG in the UI.
+- The test browser profile is shared and has a save. The Time Trial chips (`ttCrates`, `ttDad`) live in it, so a
+  menu-driven Time Trial test must set them, not assume them. A track or AI change moves the medal targets and King
+  Dad's ghosts: `check-crates.js --measure`, then `record-ghosts.mjs` (DESIGN.md "Time crates").
 - `tools/online-test.mjs` runs its own server on 8975/8976. The dev game server (8955/8956)
   restarts only via `server/dev.sh`, which is pidfile-scoped. Never use `pkill -f`.
 

@@ -74,6 +74,8 @@ export default {
   // O-T-R letters (DESIGN.md "Track data format" → letters; order C, T, R; `route` = a branch id): C on the outside of
   // the dune sweeper, T inside the Sandcastle Cave between its two pads, R on the inside of Crab Bend's apex.
   letters: [{ at: 3.0, lat: -5 }, { at: 6.5, lat: 0, route: 'cave' }, { at: 17.0, lat: 6 }],
+  crates: [{ at: 1.56, lat: -0.7 }, { at: 1.72, lat: 1.6 }, { at: 1.89, lat: -0.6 }, { at: 3.39, lat: 0.4 }, { at: 3.54, lat: 1.8 }, { at: 14.11, lat: 0.9 }, { at: 14.36, lat: 2.3 }, { at: 16.38, lat: 2.1 }, { at: 16.58, lat: 3.4 }, { at: 16.78, lat: 0.7 }, { at: 19.22, lat: 0.8 }, { at: 19.43, lat: 1.9 }, { at: 5.58, lat: 1.1, route: 'cave' }, { at: 7.92, lat: 1.1, route: 'cave' }, { at: 8.75, lat: 1.2, route: 'cave' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 109, gold: 123.5 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // SANDCASTLE CAVE — the hidden shortcut across the inside of the Lighthouse Hairpin (DESIGN.md
   // "Branches (shortcuts)"). A gap in the inside fence on the shore straight's last bend leads to a
   // giant sandcastle; you burst through its crumbly sand door (scenery only) into a short, straight,

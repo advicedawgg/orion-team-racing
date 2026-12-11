@@ -112,6 +112,8 @@ export default {
   // O-T-R letters (DESIGN.md "Track data format" → letters): C in the Great Hall's left lane (the other side from its
   // star row), T in King Dad's Secret Gallery after the second turbo carpet, R in the King's Hairpin.
   letters: [{ at: 5.6, lat: 3.5 }, { at: 10.6, lat: -2, route: 'gallery' }, { at: 46.0, lat: 1 }],
+  crates: [{ at: 4.1, lat: -1.1 }, { at: 4.39, lat: 1.1 }, { at: 4.66, lat: -1.1 }, { at: 7.75, lat: -4.8 }, { at: 8.44, lat: -3.1 }, { at: 13.53, lat: -2 }, { at: 14, lat: 0.2 }, { at: 14.48, lat: -2 }, { at: 18.08, lat: -4.3 }, { at: 18.8, lat: -2 }, { at: 32.32, lat: -4.6 }, { at: 32.95, lat: -3.1 }, { at: 33.54, lat: -4.9 }, { at: 39.22, lat: -4.9 }, { at: 39.78, lat: -2.3 }, { at: 5.05, lat: -2.3, route: 'gallery' }, { at: 6.85, lat: -0.8, route: 'gallery' }, { at: 8.29, lat: -0.1, route: 'gallery' }],   // Time Crates (Time Trial): clusters on the racing line + the shortcut — DESIGN.md "Time crates"
+  relic: { plat: 118, gold: 128.5 },   // Time Crates medal targets (relic time, s) — measured by tools/check-crates.js --measure
   // Hidden shortcut (DESIGN.md "Branches"): KING DAD'S SECRET GALLERY. On the north battlements, just past
   // the spiral exit, the inside (right) parapet has a gap and a star trail; behind it a covered portrait
   // gallery on stone arches cuts diagonally across the inner ward, high over the trees, to the east

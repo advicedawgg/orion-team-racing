@@ -42,6 +42,9 @@ src/items.js          PURE item sim: boxes, stars, weapons, hits, AI item use   
 src/itemviews.js      item meshes/particles/sounds (THREE, browser only)        (items agent)
 src/letters.js        PURE O-T-R letters: shapes, resolve, the player's pick-ups (ui)
 src/letterviews.js    the O-T-R letter tokens in 3D (THREE, browser only)          (ui)
+src/crates.js         PURE Time Crates (Time Trial): resolve, pick-ups, the frozen clock, medals + their SVG art (ui)
+src/crateviews.js     the Time Crates in 3D: one instanced crate mesh + one instanced light beam (THREE, browser only) (ui)
+assets/ghosts/<id>.json  King Dad's shipped Time Trial ghost per track (tools/record-ghosts.mjs)
 src/itemhud.js        item slot + roulette widget (hud.js hosts it)             (items agent)
 src/hud.js            in-race HUD: lap/place/rank list/minimap/meter/pops/banners (ui agent)
 src/menu.js           title, menus, character/track select, results, cup, podium, pause, settings (ui agent)
@@ -52,6 +55,8 @@ tools/check.js        THE GATE: track checks + headless 8-AI race sim           
 tools/balance.js      win share / spread / star economy / kid bots over N races (balance agent)
 tools/kidbots.js      kidBot + wobblyKid: models of a young player for the gate  (balance agent)
 tools/check-letters.js  O-T-R letters gate (run by check.js) + tools/shot-letters.mjs chase shots (ui)
+tools/check-crates.js   Time Trial extras gate (run by check.js): crates, medal targets, King Dad's ghost files; + place-crates.mjs,
+                        record-ghosts.mjs (authoring), relic-spread.mjs (targets over several seeds), shot-relic.mjs (shots) (ui)
 tools/shot.mjs        screenshot through the GPU headless Chrome                 (core)
 tools/normalgen.py    albedo texture → tileable normal map (assets/tex/n/), for ULTRA's relief surfaces (core)
 tools/slide-test.mjs  scripted power slide in the real browser, 3 turbos + shots (core)
@@ -646,6 +651,8 @@ export default {
   noRespawn: [{ from, to }],               // optional stretches where the rescue must not drop you
   branches: [{ id, points, … }],           // optional shortcuts — see "Branches (shortcuts)" below
   letters: [{ at, lat, y?, route? }, …],   // the O-T-R letters, in that order — see "O-T-R letters" below
+  crates: [{ at, lat, route? }, …],        // Time Crates (Time Trial) — see "Time crates" below
+  relic: { plat, gold },                   // Time Crates medal targets (relic time, s) — measured, see "Time crates"
 };
 ```
 
@@ -767,6 +774,62 @@ is in view from the line; the most anywhere: 173). `node tools/ctr-test.mjs [id]
 a 1-lap race collecting all three → the save marks the track, the paints unlock (the other six pre-marked), results
 badge + NEW! with WHAT'S THIS?! focused → the unlock screen → the racer screen with the swatches (the profile's save is
 restored after) — PASS on beach, 2026-10-29.
+
+### Time crates (data)
+
+`crates: [{ at, lat = 0, route }, …]` — CTR's relic-race crates, used only by the Time Trial CRATES mode (`src/crates.js`;
+nothing else reads them). `at`/`lat` as everywhere; `route: '<branch id>'` → `at` is that branch's point index + fraction.
+Clusters of 2–3 crates 10 m apart along the AI racing line (every third cluster ~3.6 m off the line, to reward steering),
+none in the stretch a shortcut skips, plus 2–3 in a row on the shortcut. `node tools/place-crates.mjs [id]` PROPOSES them
+(it only prints; the data is hand-tunable). `relic: { plat, gold }` = the medal targets (relic time = race time minus the
+frozen seconds). The gate (`tools/check-crates.js`, run by `check.js`; `node tools/check-crates.js [id]` alone, ~3 s):
+12–22 crates, every one resolves, ≥ 2 on each shortcut, each ON the road (|lat| ≤ half-width − 1.2), not within 6 m of a gap or
+jump run-up, ≥ 4 m from a `fall` edge, no deck within 5 m above, not on the start line, no two within 4 m; then the targets
+against scripted solo 3-lap runs (`relicRun`: the real AI drives the player's kart, steering for the next crate on its path
+within 32 m): **hard AI through the shortcut every lap seeking every crate → ≤ plat and smashes them all; the same never
+taking the shortcut → > plat** (PLATINUM needs the shortcut); **the "good kid"** (an easy brain that slides + fires turbos
+about half the time, Easy + kid helper, no shortcut, only seeking crates within 4 m of its line) **→ ≤ gold**; BRONZE =
+finishing. Targets = hard-with-shortcut + 5 s (room for 2 missed crates: the all-crates bonus goes with the first) and good
+kid + 4 s, in ½ s steps (`--measure` prints the runs + the proposal; WARN if the data drifts > 1.5 / 2.5 s from it).
+
+As measured (2026-10-29, seed 1; relic s, crates smashed in brackets):
+
+| track | crates (main + shortcut) | PLATINUM ≤ | GOLD ≤ | hard + shortcut, seeking | hard, no shortcut | hard + shortcut, NOT seeking | good kid |
+|---|---|---|---|---|---|---|---|
+| beach | 12 + 3 cave | 1:49.0 | 2:03.5 | 104.0 (15/15) | 117.3 (12) | 111.3 (10) → gold | 119.2 (12) |
+| ice | 15 + 2 wafer | 2:00.5 | 2:18.0 | 115.4 (17/17) | 129.2 (15) | 121.3 (14) → gold | 133.6 (13) |
+| volcano | 16 + 3 crack | 2:04.0 | 2:18.5 | 118.8 (19/19) | 132.3 (16) | 126.9 (11) → gold | 134.5 (15) |
+| castle | 15 + 3 gallery | 1:58.0 | 2:08.5 | 112.9 (18/18) | 124.1 (15) | 119.3 (9) → gold | 124.2 (14) |
+| star | 15 + 3 warp | 2:12.0 | 2:26.5 | 127.0 (18/18) | 139.2 (15) | 131.3 (14) → **plat** | 142.2 (15) |
+| jungle | 15 + 3 falls | 2:09.0 | 2:26.0 | 123.9 (18/18) | 137.6 (15) | 128.8 (12) → **plat** | 141.7 (13) |
+| bedroom | 16 + 3 underbed | 2:13.5 | 2:24.5 | 128.2 (19/19) | 139.4 (16) | 135.1 (8) → gold | 140.4 (15) |
+
+Seeking crates costs the hard AI 0–7 s of raw time over the race (bedroom 150.2 vs 143.1: the off-line clusters break its
+slides) and earns 8–11 more crates; on star and jungle the hard AI's natural line already collects enough for PLATINUM.
+
+Re-measured 2026-12-11 on master (after the rev gauge, HD racers and ULTRA): `--measure` proposes exactly the targets in
+the data on all 7 tracks, so nothing moved. **How robust they are** — `node tools/relic-spread.mjs [ids] [--seeds 6]`
+runs the same scripted drivers over seeds 1–6 (18 s for everything) and counts the medals; relic s, min–max:
+
+| track | plain Easy brain + kid helper, no shortcut | good kid, no shortcut | hard AI, no shortcut | hard AI + shortcut, every crate |
+|---|---|---|---|---|
+| beach | 120.0–120.9 (12 crates) → GOLD 6/6 | 119.2–121.3 → GOLD 6/6 | 117.3–118.2 → GOLD 6/6 | 104.0–104.8 → PLATINUM 6/6 |
+| ice | 132.8–135.2 (13–14) → GOLD 6/6 | 132.6–134.0 → GOLD 6/6 | 128.4–129.2 → GOLD 6/6 | 114.9–115.6 → PLATINUM 6/6 |
+| volcano | 135.6–138.3 (14–15) → GOLD 6/6 | 134.5–138.3 → GOLD 6/6 | 131.7–133.2 → GOLD 6/6 | 118.0–118.8 → PLATINUM 6/6 |
+| castle | 123.2–125.6 (14–15) → GOLD 6/6 | 123.2–125.1 → GOLD 6/6 | 123.2–124.6 → GOLD 6/6 | 111.7–112.9 → PLATINUM 6/6 |
+| star | 142.6–145.3 (14–15) → GOLD 6/6 | 141.4–144.8 → GOLD 6/6 | 138.1–139.2 → GOLD 6/6 | 125.0–127.0 → PLATINUM 6/6 |
+| jungle | 139.7–143.4 (12–14) → GOLD 6/6 | 141.0–142.2 → GOLD 6/6 | 136.7–137.6 → GOLD 6/6 | 123.3–123.9 → PLATINUM 6/6 |
+| bedroom | 138.2–142.1 (14–16) → GOLD 6/6 | 138.4–140.4 → GOLD 6/6 | 138.3–139.6 → GOLD 6/6 | 125.2–128.2 → PLATINUM 6/6 |
+
+So the ladder means: **BRONZE** = you finished (a small kid who bumps walls and misses crates — every run gets a medal
+and the party); **GOLD** = a clean run on the racing line that picks up about three crates in four (even an untouched
+Easy brain makes it, with 0.2–4 s to spare — volcano is the tight one; the hard AI can't do better without the shortcut);
+**PLATINUM** = hard-AI pace AND the hidden shortcut every lap AND nearly every crate (5 s of slack = two missed crates).
+The same six seeds against King Dad's ghost (raw race time, no crates): the turbo kid through the shortcut beats him 6/6
+on every track (by 2.0–6.7 s) and the hard AI through the shortcut 6/6 (by 3.5–8 s); the good kid and the plain Easy
+brain without the shortcut lose 6/6 (by 2.1–9.2 s), the medium AI without it loses 6/6, and the hard AI without it loses
+6/6 on six tracks (by 0.4–4.4 s) and wins 3/6 on star (151.5–152.5 vs his 151.97). So **King Dad is beaten through the
+shortcut** — his ghost drives it every lap, which is how a kid finds it — or by out-driving the hard AI.
 
 ### Branches (shortcuts)
 
@@ -939,6 +1002,70 @@ instance — keep small props shadowless).
   on the player's kart in every offline 1P race (`buildRacer(id, { paint })` — the body only; the driver and the
   racer's colour on the minimap and menus stay theirs). There's no secret bonus racer in the roster code (racers.js
   `BENCH` is just who sits out), so the paints are the reward.
+- **Time Trial extras** (CTR's relic race + N. Tropy, `src/crates.js`, `src/crateviews.js`, menu.js): two big chips on the
+  Time Trial tracks screen, top right (nothing new on the main menu): **CRATES** (a crate with a clock) and **KING DAD**
+  (his portrait + crown); a lit green dot = on, remembered as `settings.ttCrates` (default off) / `settings.ttDad` (default
+  ON). ↑ from the top row of cards reaches them. Offline 1P Time Trial only — never Quick Race, the cup, 2P or online, and
+  nothing goes over the wire (no `PROTOCOL_VERSION` change).
+  - **Time Crates** (relic race): the track's `crates` (data: **Track data format → Time crates**) float over the road as
+    wooden crates with a blue clock face (ONE InstancedMesh = 1 draw call for all of them, a procedural canvas texture, no
+    lights, bob + turn), each standing in a soft ice-blue **light beam** (a second InstancedMesh, +1 draw call: an open
+    additive cylinder 4.6 m tall fading out upward — under the gate's 5 m "nothing overhead" rule; added 2026-12-11 after the
+    first screenshots: a brown crate on the brown volcano / jungle / toy-track road was hard to pick out at speed, and FAST
+    has no bloom to lean on. It goes out with the crate). Drive through one (2.1 m) → it swells and pops, splinters + a blue sparkle, the box-smash + a bright
+    tick, a big clock-icon **"+1"** pop with the count ("3/18") and the **race clock freezes 1 s** (stacking): the HUD clock
+    turns into a blue pill and the screen gets a frosty edge while frozen; a crate counter (crate icon n/N) sits under the
+    clock on its own line (a solo race has no rank list there; it is the size of the clock so a kid can read it). Every crate → **"+3 ALL CRATES!"** (3 s more). Physics, laps, lap splits and ghosts keep the real time (race.t);
+    only the shown clock and the result subtract the freeze (`C.clock()`, `C.time()` = finish − credit). Results: a big
+    **BRONZE / GOLD / PLATINUM** medal (dropped in, NEW! when it beats the saved one), the relic time, crates n/N + the
+    seconds frozen, and the medal ladder (flag = finish / gold target / platinum target, lit up to the one won); confetti
+    and a fanfare for every medal (BRONZE: `win` + "Great race!"). Best medal + relic time per track → `save.relic`; the TT
+    track cards show the medal (bottom-right of the picture). King Dad sits out a crate race (his chip dims).
+  - **King Dad's ghost** (N. Tropy): in a plain Time Trial, a gold-tinted, translucent King Dad (his racer, `paint: 'gold'`,
+    materials cloned at 0.66 opacity, lerped to gold + a gold glow; a gold dot on the minimap) drives a shipped race,
+    `assets/ghosts/<id>.json` (save.js's ghost format + `who: 'kingdad'`, ~20–28 KB, fetched by launch() before the warm-up,
+    replayed on race.t exactly like your own ghost, which still runs alongside). Finish ahead of him → **"YOU BEAT KING
+    DAD!"** + his portrait with a lit crown (+ NEW! the first time), confetti, fanfare and King Dad himself
+    (`vo_kingdad_beat`, his ElevenLabs voice: "Whaaat?! You beat the King! Hooray for the champion!"); `save.dad[id]` → a
+    crown on the TT track card. Lose → the normal TT results with his row (dim crown + his time) and "So close!".
+    Toggling his chip on plays his "Ha ha! The King is fast!". `node tools/record-ghosts.mjs [ids]` records them: the
+    medium AI as an AI kart in King Dad's kart (stats 5/2/2), no items, the shortcut every lap, its top-speed pace walked
+    0.90–1.00 × seeds 1–4 for the clean run closest to the **turbo kid + 4 s** (the turbo kid: an easy brain that slides
+    and fires turbos most of the time, Easy + kid helper, the shortcut every lap). The gate checks every file: format, the
+    whole race (samples ≈ time × 10 Hz), every sample inside the drivable corridor of the route it projects onto (walls +
+    0.6 m, −2.5..+14 m in height), no step > 4.5 m, laps − 1 line crossings ending at the line, and that the turbo kid beats
+    him while the hard AI in his kart is faster still:
+
+    | track | King Dad | laps | recorded at | turbo kid (shortcut) | good kid, no shortcut | hard AI as King Dad |
+    |---|---|---|---|---|---|---|
+    | beach | 2:05.25 | 41.4 / 41.8 / 42.1 | pace 0.97, seed 2 | 2:01.30 | 2:10.8 | 2:01.3 |
+    | ice | 2:21.65 | 48.2 / 46.8 / 46.7 | pace 0.96, seed 1 | 2:17.62 | 2:27.5 | 2:15.2 |
+    | volcano | 2:22.90 | 48.5 / 47.4 / 47.0 | pace 0.97, seed 3 | 2:18.97 | 2:29.0 | 2:18.0 |
+    | castle | 2:13.00 | 44.9 / 43.5 / 44.7 | pace 0.98, seed 1 | 2:09.15 | 2:17.1 | 2:10.0 |
+    | star | 2:31.97 | 51.1 / 50.3 / 50.6 | pace 0.98, seed 3 | 2:27.98 | 2:36.5 | 2:26.9 |
+    | jungle | 2:26.32 | 49.1 / 49.0 / 48.2 | pace 0.97, seed 3 | 2:22.17 | 2:32.8 | 2:20.8 |
+    | bedroom | 2:29.38 | 49.9 / 50.1 / 49.4 | pace 0.96, seed 2 | 2:25.33 | 2:32.8 | 2:22.9 |
+
+    So ~4 s to spare for a kid who turbos AND takes the shortcut; a kid who skips the shortcut loses by 3–7 s (six
+    seeds of each: **Track data format → Time crates**). His ghost is his HD racer like every other kart (the low-def
+    drivers are retired): `ghostKart()` in menu.js builds your own ghost and his the same way and re-tints when the HD
+    driver arrives; the chip's portrait is re-asked after `racersReady` for the same reason. Both ghosts are removed in
+    main.js `endRace` (`G.onRaceEnd`, set by menu.js), not at the next countdown: left in the scene through a track
+    load, their cloned materials still pointed at the old track's sky reflection, which three re-uploaded after
+    `setKartEnv` had freed it — `leakcheck.mjs 3 --query "solo=1&dad=1"` grew 4 textures a cycle (ice 46 → 50 → 54);
+    now 42 → 44 → 44 (his HD model loads once and stays cached), geometries 58 → 59 → 59. With crates
+    (`--query "solo=1&crates=1"`) it is flat from the first cycle.
+  - Checked in the real browser 2026-12-11 (GPU Chrome, `tools/ui-test.mjs tt` + `ttx`, `tools/shot-relic.mjs` at FAST /
+    FANCY / ULTRA and 844×390 touch): keyboard, a fake gamepad (d-pad ↑ reaches the chips, A toggles, mashing A there
+    never leaves the screen) and taps; a save from before this feature loads with CRATES off / KING DAD on and takes a
+    medal; `vo_kingdad_beat` plays on the win; the crown and the medal are on the cards afterwards.
+  - `node tools/shot-relic.mjs [ids] [--results] [--q low|high|ultra] [--size 844x390 --touch] [--png] [--out dir]` →
+    `shots/relic/`: crates in chase view, the freeze, King Dad ahead,
+    (+ results: a relic race, a faked all-crates PLATINUM, beating King Dad; the TT tracks screen with faked medals/crowns
+    and the chips both ways); it puts the profile's `otrSave` back after. Draw calls in those shots (2026-12-11, beams
+    included): crates in view 45–52 FAST, 60–65 FANCY, 68–75 ULTRA on volcano / star (83–89 ULTRA on beach / castle with
+    your own ghost alongside); King Dad 54–58 / 69–71 / 86–92 (105–113 ULTRA on beach / castle with your own ghost
+    too) — a Time Trial is one kart, far under 200.
 - **Difficulty**: Easy (default) / Medium / Hard, shown as drawn SVG faces (emoji don't render in the
   headless Chrome). Settings: volumes (master/music/sfx), **AUTO-GO** (auto-accelerate: `easy` =
   on in Easy only (default) / `on` / `off`; touch auto-accelerates while no pad is connected, and a pad
@@ -981,13 +1108,17 @@ localStorage.otrSave = { v: 1, unlocked: { star: false }, cupWins: { easy, mediu
   best: { <trackId>: { lap, race, racer } },            // every finished race counts, TT or not
   shortcuts: { <trackId>: [branchId …] },               // branches the player has driven (minimap)
   letters: { <trackId>: true },                         // O-T-R: all three letters in one finished race
+  relic: { <trackId>: { medal: 'bronze'|'gold'|'plat', time } },   // Time Crates: best medal + best relic time
+  dad: { <trackId>: s },                                // King Dad's ghost beaten (the race time that did it)
   // unlocked.paint: true once every track has its O-T-R (the gold / rainbow kart paints)
-  settings: { master, music, sfx, autoAccel: 'easy'|'on'|'off', kidAssist, hd, difficulty, quality, paint: 'std'|'gold'|'rainbow', mpAuto?: [p1,p2], mpHelper?: [p1,p2] },
+  settings: { master, music, sfx, autoAccel: 'easy'|'on'|'off', kidAssist, hd, difficulty, quality, paint: 'std'|'gold'|'rainbow', ttCrates, ttDad, mpAuto?: [p1,p2], mpHelper?: [p1,p2] },
   lastRacer, lastTrack }
 localStorage['otrGhost:<trackId>'] = { v: 1, racer, time, hz: 10, d: [x,y,z,yaw …] }  // dm / mrad ints, ~20 KB
 ```
 
-**HUD** (`hud.js`, `.hx-*` in ui.css): with O-T-R letters in the race, three letter slots left of the stars
+**HUD** (`hud.js`, `.hx-*` in ui.css): in a Time Crates race the clock shows the relic time (`view.frozen` → a blue pill +
+`.hx-frost` edge), a crate counter under it, and `hud.freeze(text, { all, n, total })` pops the big clock "+1" (at the banner's height; it drops a row while a lap banner or an event pill is up — `.hx-banner.on ~ .hx-freeze` — so "FINAL LAP!" and "+1" never overprint); King Dad's
+ghost is a gold minimap dot (`race.dadPos`). With O-T-R letters in the race, three letter slots left of the stars
 (dim outlines → lit in each letter's colour, a bump on each, a rainbow glow with all three); LAP big top-left + race timer + lap splits (best green);
 **rank list** of portraits down the left in live order (player ringed gold, rows slide);
 position huge top-right coloured by place (gold/silver/bronze/blue) with a bump on change; stars
@@ -1012,10 +1143,18 @@ jumps to a screen (results/pause run a real race, fast-forwarded; standings/podi
 `&mode=tt|cup` for tracks/results; `&race=N` for standings; `&unlock=paint` for the kart-paint unlock). O-T-R test
 params, URL-only and never saved: `&letters=1|0` (force the letters on/off in a `skip` race — off by default there),
 `&ctrgot=1` (the race starts with all three collected: HUD + results badge, not recorded), `&ctr=all|<id,id>` (fake
-those tracks' badges; `all` also unlocks the paint swatches), `&paint=gold|rainbow` (the player's kart). **Test driver**: `node
+those tracks' badges; `all` also unlocks the paint swatches), `&paint=gold|rainbow` (the player's kart). Time Trial extras, URL-only
+and never saved: `&solo=1` (a `skip` race as a Time Trial: one kart, no items), `&crates=1|0` (Time Crates on/off — needs a solo
+race: `solo=1` or `screen=results&mode=tt`), `&cratesgot=N` (start with N smashed, not recorded), `&dad=1|0` (King Dad's
+ghost; a `skip` race only gets him with `dad=1`), `&medals=plat|gold|bronze|<id:medal,…>` and `&crowns=all|<id,…>` (fake the
+track cards' medals / crowns). **Test driver**: `node
 tools/ui-test.mjs screens|flow|cup|hud|tt|pad|tap [--size 844x390] [--touch] [--only a,b]` →
 `shots/ui/*-<size>.png`; fails on page errors, console errors and failed requests. `pad` fakes a
-standard gamepad through `navigator.getGamepads`; `cup` and `tt` clear `otrSave` first.
+standard gamepad through `navigator.getGamepads`; `cup` and `tt` clear `otrSave` first. `tt` = two plain runs (both with King
+Dad's ghost; the first beats him) then a third with the CRATES chip switched on by keyboard (crates in the race, no King
+Dad, a medal on the results screen and in the save). `ttx` = the same extras from an OLD save (no relic / dad / chip keys)
+on the other inputs: a fake pad switches CRATES on and takes a medal on the secret track, then taps switch it off and beat
+King Dad on beach (his voice line must play, the crown must be on the card); it puts the profile's save back.
 
 ## Two players (split screen — multiplayer agent)
 
